@@ -10,6 +10,8 @@ import {
   DCPL_SCORECARDS_META_DOC_ID,
 } from './dcpl2026Scorecards';
 
+import { DCPL_TEAM_LOGOS_BY_KEY, DCPL_TOURNAMENT_LOGO_URL } from '../components/TeamBadge';
+
 export const DCPL_TOURNAMENT_ID = 'dcpl26-tour';
 export const DCPL_META_DOC_ID = 'dcpl2026Imported';
 export const DCPL_POSTER_URL = '/assets/aistudio/IMG-20261209-WA0002_8b55bba6.jpg';
@@ -459,6 +461,7 @@ export async function importDcpl2026Tournament(): Promise<{ imported: boolean; m
       ],
       description:
         'All Icons at One Place · Play Together Build Friendship · 15-over league + playoffs at KV Ground (12 Dec fixtures postponed to 25 Dec). Ground Pre: 1st match teams · Sound S/s: DLOMI by 1st match · Closing: Last match teams. All Rights Reserved with DCPL Committee.',
+      logoDataUrl: DCPL_TOURNAMENT_LOGO_URL,
       isSeeded: false,
       createdAt: serverTimestamp(),
     });
@@ -481,6 +484,7 @@ export async function importDcpl2026Tournament(): Promise<{ imported: boolean; m
         city: DCPL_CITY,
         primaryColor: team.primaryColor,
         secondaryColor: team.secondaryColor,
+        logoDataUrl: DCPL_TEAM_LOGOS_BY_KEY[team.key] || '',
         captainName: updatedCaptain,
         ownerId: uid,
         isSeeded: false,
@@ -801,3 +805,47 @@ export async function syncDcpl2026CompletedScorecards(): Promise<{ updated: bool
     return { updated: false, message };
   }
 }
+
+export async function syncDcpl2026Logos(): Promise<{ updated: boolean; message: string }> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in as admin to sync logos.');
+
+  try {
+    const batch = writeBatch(db);
+    let count = 0;
+
+    const tourSnap = await getDoc(doc(db, 'tournaments', DCPL_TOURNAMENT_ID));
+    if (tourSnap.exists()) {
+      batch.update(doc(db, 'tournaments', DCPL_TOURNAMENT_ID), {
+        logoDataUrl: DCPL_TOURNAMENT_LOGO_URL,
+      });
+      count += 1;
+    }
+
+    for (const team of DCPL_TEAMS) {
+      const tSnap = await getDoc(doc(db, 'teams', team.id));
+      const logoUrl = DCPL_TEAM_LOGOS_BY_KEY[team.key];
+      if (tSnap.exists() && logoUrl) {
+        batch.update(doc(db, 'teams', team.id), {
+          logoDataUrl: logoUrl,
+        });
+        count += 1;
+      }
+    }
+
+    if (count === 0) {
+      return { updated: false, message: 'No DCPL-2026 team or tournament documents found yet.' };
+    }
+
+    await batch.commit();
+    return {
+      updated: true,
+      message: `Synced ${count} official DCPL-2026 logos to Firestore.`,
+    };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unable to sync logos.';
+    handleFirestoreError(err, OperationType.WRITE, `tournaments/${DCPL_TOURNAMENT_ID}`);
+    return { updated: false, message };
+  }
+}
+

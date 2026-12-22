@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Award, CornerDownLeft, Radio, Search, Trophy, Users, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { MatchDoc } from '../types';
+import { TeamBadge, TournamentBadge } from './TeamBadge';
 
 interface SpotlightResult {
   id: string;
@@ -10,6 +11,9 @@ interface SpotlightResult {
   subtitle: string;
   rightMeta?: string;
   matchHint?: string;
+  teamId?: string;
+  teamShort?: string;
+  tourId?: string;
   onSelect: () => void;
 }
 
@@ -133,6 +137,8 @@ export function SpotlightSearch() {
           group: 'Teams',
           title: t.name,
           subtitle: `${t.shortCode} · ${t.city}`,
+          teamId: t.id,
+          teamShort: t.shortCode,
           onSelect: () => {
             navigate('teams');
             setSpotlightOpen(false);
@@ -149,6 +155,7 @@ export function SpotlightSearch() {
           title: tr.name,
           subtitle: `${tr.format} · ${tr.structure}`,
           rightMeta: tr.status.toUpperCase(),
+          tourId: tr.id,
           onSelect: () => {
             navigate('points-table', { tournamentId: tr.id });
             setSpotlightOpen(false);
@@ -268,9 +275,24 @@ export function SpotlightSearch() {
                           }`}
                         >
                           <div className="flex min-w-0 items-center gap-3">
-                            <span className={isActive ? 'text-current opacity-90' : ''}>
-                              {iconForGroup(item.group)}
-                            </span>
+                            {item.teamId ? (
+                              <TeamBadge
+                                team={teams.find((t) => t.id === item.teamId) || null}
+                                teamId={item.teamId}
+                                name={item.title}
+                                shortCode={item.teamShort}
+                                size="xs"
+                              />
+                            ) : item.tourId ? (
+                              <TournamentBadge
+                                tournament={tournaments.find((tr) => tr.id === item.tourId) || null}
+                                size="xs"
+                              />
+                            ) : (
+                              <span className={isActive ? 'text-current opacity-90' : ''}>
+                                {iconForGroup(item.group)}
+                              </span>
+                            )}
                             <div className="min-w-0">
                               <p className="truncate text-sm font-semibold">{item.title}</p>
                               <p className={`truncate text-xs ${isActive ? 'opacity-85' : 'text-slate-500 dark:text-slate-400'}`}>

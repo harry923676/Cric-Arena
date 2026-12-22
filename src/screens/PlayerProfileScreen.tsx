@@ -6,9 +6,10 @@ import { db } from '../lib/firebase';
 import { computePlayerIccMetrics } from '../lib/cricketEngine';
 import { downloadPosterPng } from '../lib/exportPoster';
 import { STICKER_CATALOG, StickerArtwork } from '../components/CricketStickers';
+import { TeamBadge } from '../components/TeamBadge';
 
 export function PlayerProfileScreen() {
-  const { user, players, follows, activePlayerId, navigate, showToast } = useApp();
+  const { user, players, teams, follows, activePlayerId, navigate, showToast } = useApp();
   const player = useMemo(
     () => players.find((p) => p.id === activePlayerId) || players[0] || null,
     [players, activePlayerId]
@@ -83,9 +84,15 @@ export function PlayerProfileScreen() {
             {player.name.split(' ').map((x) => x[0]).join('').slice(0, 2)}
           </div>
           <div>
-            <p className="text-xs font-semibold text-[#39FF88]">
-              {player.teamName || 'Free Agent'} · #{player.jerseyNumber ?? '-'}
-            </p>
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#39FF88]">
+              <TeamBadge
+                team={teams.find((t) => t.id === player.teamId) || null}
+                teamId={player.teamId}
+                name={player.teamName}
+                size="xs"
+              />
+              <span>{player.teamName || 'Free Agent'} · #{player.jerseyNumber ?? '-'}</span>
+            </div>
             <h1 className="mt-1 font-display text-2xl font-extrabold sm:text-3xl">{player.name}</h1>
             <p className="mt-1 text-xs text-slate-300">
               {player.role} · {player.battingStyle || 'Right-hand bat'} · {player.bowlingStyle || 'Part-time'}

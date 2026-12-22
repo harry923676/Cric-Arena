@@ -135,6 +135,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<NotificationDoc[]>([]);
   const [follows, setFollows] = useState<FollowDoc[]>([]);
   const [reports, setReports] = useState<ReportDoc[]>([]);
+  const [isInAdminsCollection, setIsInAdminsCollection] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
 
   const [activeSticker, setActiveSticker] = useState<{ key: StickerKey; detail?: string } | null>(null);
@@ -165,7 +166,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     settings.themePreference === 'system' ? (systemDark ? 'dark' : 'light') : settings.themePreference;
 
   const isAdmin = Boolean(
-    user && (settings.role === 'admin' || (user.emailVerified && user.email === BOOTSTRAPPED_ADMIN_EMAIL))
+    user &&
+      (settings.role === 'admin' ||
+        isInAdminsCollection ||
+        (user.emailVerified && user.email === BOOTSTRAPPED_ADMIN_EMAIL))
   );
 
   // Sync system dark mode preference
@@ -243,6 +247,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } catch {
           // ignore initial fetch race
         }
+        try {
+          const adminSnap = await getDoc(doc(db, 'admins', u.uid));
+          setIsInAdminsCollection(adminSnap.exists());
+        } catch {
+          setIsInAdminsCollection(false);
+        }
+      } else {
+        setIsInAdminsCollection(false);
       }
       setAuthReady(true);
     });

@@ -15,6 +15,7 @@ import {
   syncDcpl2026PostponedMatches,
 } from '../lib/importDcpl2026';
 import type { MatchFormat, TournamentStructure } from '../types';
+import { TournamentBadge } from '../components/TeamBadge';
 
 export function TournamentsScreen() {
   const { user, isAdmin, tournaments, teams, matches, navigate, showToast, dcplImported } = useApp();
@@ -302,20 +303,21 @@ export function TournamentsScreen() {
             return (
               <div key={tr.id} className="glass-panel rounded-[22px] p-6">
                 <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-blue-600 dark:text-[#39FF88]">
-                      {tr.status} · {tr.format}{tr.oversPerSide ? ` (${tr.oversPerSide} ov)` : ''} · {tr.structure}
-                    </p>
-                    <h2 className="mt-1 font-display text-xl font-bold">{tr.name}</h2>
+                  <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                    <TournamentBadge tournament={tr} size="lg" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-blue-600 dark:text-[#39FF88]">
+                        {tr.status} · {tr.format}{tr.oversPerSide ? ` (${tr.oversPerSide} ov)` : ''} · {tr.structure}
+                      </p>
+                      <h2 className="mt-1 truncate font-display text-xl font-bold">{tr.name}</h2>
+                    </div>
                   </div>
-                  {isDcpl ? (
+                  {isDcpl && (
                     <img
                       src={DCPL_POSTER_URL}
                       alt="DCPL-2026 Season-4 official schedule"
-                      className="h-24 w-16 shrink-0 rounded-xl border border-slate-200/70 object-cover shadow-sm dark:border-white/15"
+                      className="h-20 w-14 shrink-0 rounded-xl border border-slate-200/70 object-cover shadow-sm dark:border-white/15"
                     />
-                  ) : (
-                    <Trophy className="h-5 w-5 shrink-0 text-amber-500" />
                   )}
                 </div>
                 <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{tr.description}</p>

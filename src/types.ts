@@ -124,6 +124,7 @@ export interface TournamentDoc {
   venues?: string[];
   umpires?: string[];
   description?: string;
+  logoDataUrl?: string;
   isSeeded?: boolean;
   createdAt?: unknown;
 }

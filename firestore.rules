@@ -152,7 +152,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'name', 'format', 'structure', 'status', 'city',
           'startDate', 'endDate', 'oversPerSide', 'organizerId',
-          'teamIds', 'venues', 'umpires', 'description', 'isSeeded', 'createdAt'
+          'teamIds', 'venues', 'umpires', 'description', 'logoDataUrl', 'isSeeded', 'createdAt'
         ])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
         && data.format in ['T20', 'ODI', 'Test', 'T10', 'Box Cricket', 'Custom']
@@ -167,6 +167,7 @@ service cloud.firestore {
         && (!( 'venues' in data) || (data.venues is list && data.venues.size() <= 16))
         && (!( 'umpires' in data) || (data.umpires is list && data.umpires.size() <= 20))
         && isOptionalShortString(data, 'description', 500)
+        && isOptionalShortString(data, 'logoDataUrl', 180000)
         && (!( 'isSeeded' in data) || data.isSeeded is bool)
         && data.createdAt is timestamp;
     }
@@ -466,7 +467,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'format', 'structure', 'status', 'city',
               'startDate', 'endDate', 'oversPerSide', 'teamIds',
-              'venues', 'umpires', 'description'
+              'venues', 'umpires', 'description', 'logoDataUrl'
             ])
           )
         );

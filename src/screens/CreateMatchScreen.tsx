@@ -4,6 +4,7 @@ import { ArrowRight, Check } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type { MatchFormat } from '../types';
+import { TeamBadge } from '../components/TeamBadge';
 
 const FORMAT_DEFAULTS: Record<MatchFormat, { overs: number; pp: number; bpo: number }> = {
   T20: { overs: 20, pp: 6, bpo: 6 },
@@ -197,21 +198,24 @@ export function CreateMatchScreen() {
             <div className="space-y-3">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                 Team A
-                <select
-                  value={teamAId}
-                  onChange={(e) => {
-                    setTeamAId(e.target.value);
-                    setSelectedXIA([]);
-                  }}
-                  className="mt-1.5 w-full glass-input rounded-xl px-3 py-2 text-sm outline-none"
-                >
-                  <option value="">-- Enter quick team name --</option>
-                  {teams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.shortCode})
-                    </option>
-                  ))}
-                </select>
+                <div className="mt-1.5 flex items-center gap-2.5">
+                  {teamAObj && <TeamBadge team={teamAObj} size="sm" />}
+                  <select
+                    value={teamAId}
+                    onChange={(e) => {
+                      setTeamAId(e.target.value);
+                      setSelectedXIA([]);
+                    }}
+                    className="w-full glass-input rounded-xl px-3 py-2 text-sm outline-none"
+                  >
+                    <option value="">-- Enter quick team name --</option>
+                    {teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.shortCode})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </label>
               {!teamAId && (
                 <input
@@ -249,21 +253,24 @@ export function CreateMatchScreen() {
             <div className="space-y-3">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                 Team B
-                <select
-                  value={teamBId}
-                  onChange={(e) => {
-                    setTeamBId(e.target.value);
-                    setSelectedXIB([]);
-                  }}
-                  className="mt-1.5 w-full glass-input rounded-xl px-3 py-2 text-sm outline-none"
-                >
-                  <option value="">-- Enter quick team name --</option>
-                  {teams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.shortCode})
-                    </option>
-                  ))}
-                </select>
+                <div className="mt-1.5 flex items-center gap-2.5">
+                  {teamBObj && <TeamBadge team={teamBObj} size="sm" />}
+                  <select
+                    value={teamBId}
+                    onChange={(e) => {
+                      setTeamBId(e.target.value);
+                      setSelectedXIB([]);
+                    }}
+                    className="w-full glass-input rounded-xl px-3 py-2 text-sm outline-none"
+                  >
+                    <option value="">-- Enter quick team name --</option>
+                    {teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.shortCode})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </label>
               {!teamBId && (
                 <input

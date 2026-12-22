@@ -110,6 +110,7 @@
         "venues": { "type": "array" },
         "umpires": { "type": "array" },
         "description": { "type": "string", "maxLength": 500 },
+        "logoDataUrl": { "type": "string", "maxLength": 180000 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "format", "structure", "status", "organizerId", "createdAt"]

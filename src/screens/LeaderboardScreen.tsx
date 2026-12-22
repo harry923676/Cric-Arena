@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Award } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { rankBatters, rankBowlers, rankMvp, type PlayerIccMetrics } from '../lib/cricketEngine';
+import { TeamBadge } from '../components/TeamBadge';
 
 type BoardTab = 'orange' | 'purple' | 'bat-avg' | 'bat-sr' | 'bowl-econ' | 'bowl-avg' | 'best' | 'sixes' | 'mvp';
 
@@ -18,7 +19,7 @@ const TABS: Array<{ id: BoardTab; label: string }> = [
 ];
 
 export function LeaderboardScreen() {
-  const { players, navigate } = useApp();
+  const { players, teams, navigate } = useApp();
   const [tab, setTab] = useState<BoardTab>('orange');
   const [qualifiedOnly, setQualifiedOnly] = useState(true);
 
@@ -164,16 +165,26 @@ export function LeaderboardScreen() {
                       )}
                     </td>
                     <td className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => navigate('player-profile', { playerId: m.player.id })}
-                        className="font-semibold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-[#39FF88]"
-                      >
-                        {m.player.name}
-                      </button>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {m.player.teamName || 'Free Agent'} · {m.player.role}
-                      </p>
+                      <div className="flex items-center gap-2.5">
+                        <TeamBadge
+                          team={teams.find((t) => t.id === m.player.teamId) || null}
+                          teamId={m.player.teamId}
+                          name={m.player.teamName}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => navigate('player-profile', { playerId: m.player.id })}
+                            className="font-semibold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-[#39FF88]"
+                          >
+                            {m.player.name}
+                          </button>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {m.player.teamName || 'Free Agent'} · {m.player.role}
+                          </p>
+                        </div>
+                      </div>
                     </td>
                     <td className="hidden px-3 py-3.5 text-right font-mono tabular-nums sm:table-cell">
                       {m.player.matches || 0}

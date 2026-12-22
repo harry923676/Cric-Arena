@@ -5,9 +5,10 @@ import { useApp } from '../context/AppContext';
 import { useMatchEvents } from '../hooks/useMatchEvents';
 import { formatBallBadge } from '../lib/cricketEngine';
 import { downloadPosterPng } from '../lib/exportPoster';
+import { TeamBadge } from '../components/TeamBadge';
 
 export function MatchScorecardScreen() {
-  const { user, isAdmin, matches, activeMatchId, navigate, triggerSticker, showToast } = useApp();
+  const { user, isAdmin, matches, teams, activeMatchId, navigate, triggerSticker, showToast } = useApp();
   const match = useMemo(
     () => matches.find((m) => m.id === activeMatchId) || matches[0] || null,
     [matches, activeMatchId]
@@ -77,7 +78,10 @@ export function MatchScorecardScreen() {
     : active.bowlers;
   const activeFow = activeOfficial ? activeOfficial.fallOfWickets : active.fallOfWickets;
   const hasInn2 = official ? true : inn2.activeEvents.length > 0;
-  const i1TeamId = match.summary?.innings1TeamId || match.teamAId;
+  const i1TeamId = official ? official.innings1.teamId : (match.summary?.innings1TeamId || match.teamAId);
+  const i2TeamId = official ? official.innings2.teamId : (i1TeamId === match.teamAId ? match.teamBId : match.teamAId);
+  const i1TeamDoc = teams.find((t) => t.id === i1TeamId) || null;
+  const i2TeamDoc = teams.find((t) => t.id === i2TeamId) || null;
   const i1Name = official ? official.innings1.teamName : (i1TeamId === match.teamAId ? match.teamAName : match.teamBName);
   const i2Name = official ? official.innings2.teamName : (i1TeamId === match.teamAId ? match.teamBName : match.teamAName);
   const tossTeamName =
@@ -168,25 +172,31 @@ export function MatchScorecardScreen() {
         </div>
 
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <div>
-            <p className="text-xs text-slate-400">
-              {i1Name}{official?.innings1.captainName ? ` · Capt: ${official.innings1.captainName}` : ''}
-            </p>
-            <p className="font-mono text-3xl font-bold tabular-nums">
-              {dispInn1.runs}/{dispInn1.wickets}
-              <span className="ml-2 text-sm font-normal text-slate-400">({dispInn1.oversFormatted} ov)</span>
-            </p>
+          <div className="flex items-center gap-3.5">
+            <TeamBadge team={i1TeamDoc} teamId={i1TeamId} name={i1Name} shortCode={i1Name} size="lg" />
+            <div>
+              <p className="text-xs text-slate-400">
+                {i1Name}{official?.innings1.captainName ? ` · Capt: ${official.innings1.captainName}` : ''}
+              </p>
+              <p className="font-mono text-3xl font-bold tabular-nums">
+                {dispInn1.runs}/{dispInn1.wickets}
+                <span className="ml-2 text-sm font-normal text-slate-400">({dispInn1.oversFormatted} ov)</span>
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-xs text-slate-400">
-              {i2Name}{official?.innings2.captainName ? ` · Capt: ${official.innings2.captainName}` : ''}
-            </p>
-            <p className="font-mono text-3xl font-bold tabular-nums text-[#39FF88]">
-              {hasInn2 ? `${dispInn2.runs}/${dispInn2.wickets}` : 'Yet to bat'}
-              {hasInn2 && (
-                <span className="ml-2 text-sm font-normal text-slate-400">({dispInn2.oversFormatted} ov)</span>
-              )}
-            </p>
+          <div className="flex items-center gap-3.5">
+            <TeamBadge team={i2TeamDoc} teamId={i2TeamId} name={i2Name} shortCode={i2Name} size="lg" />
+            <div>
+              <p className="text-xs text-slate-400">
+                {i2Name}{official?.innings2.captainName ? ` · Capt: ${official.innings2.captainName}` : ''}
+              </p>
+              <p className="font-mono text-3xl font-bold tabular-nums text-[#39FF88]">
+                {hasInn2 ? `${dispInn2.runs}/${dispInn2.wickets}` : 'Yet to bat'}
+                {hasInn2 && (
+                  <span className="ml-2 text-sm font-normal text-slate-400">({dispInn2.oversFormatted} ov)</span>
+                )}
+              </p>
+            </div>
           </div>
         </div>
 

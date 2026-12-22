@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { computePointsTable, formatNrr } from '../lib/cricketEngine';
+import { TeamBadge } from '../components/TeamBadge';
 
 export function PointsTableScreen() {
   const { tournaments, teams, matches, activeTournamentId, navigate } = useApp();
@@ -75,19 +76,32 @@ export function PointsTableScreen() {
                   <tr key={r.teamId} className="transition hover:bg-slate-900/3 dark:hover:bg-white/4">
                     <td className="px-5 py-3.5 font-mono text-xs tabular-nums text-slate-500">{i + 1}</td>
                     <td className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => navigate('teams')}
-                        className="font-semibold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-[#39FF88]"
-                      >
-                        {r.teamName}
-                      </button>
-                      <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">{r.shortCode}</span>
-                      {r.tieBreakReason && (
-                        <span className="ml-2 text-[11px] font-medium text-blue-600 dark:text-[#38BDF8]">
-                          · Tie-break: {r.tieBreakReason}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2.5">
+                        <TeamBadge
+                          team={teams.find((tm) => tm.id === r.teamId) || null}
+                          teamId={r.teamId}
+                          name={r.teamName}
+                          shortCode={r.shortCode}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2">
+                            <button
+                              type="button"
+                              onClick={() => navigate('teams')}
+                              className="font-semibold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-[#39FF88]"
+                            >
+                              {r.teamName}
+                            </button>
+                            <span className="text-xs text-slate-500 dark:text-slate-400">{r.shortCode}</span>
+                          </div>
+                          {r.tieBreakReason && (
+                            <p className="text-[11px] font-medium text-blue-600 dark:text-[#38BDF8]">
+                              Tie-break: {r.tieBreakReason}
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     </td>
                     <td className="px-3 py-3.5 text-right font-mono tabular-nums">{r.played}</td>
                     <td className="px-3 py-3.5 text-right font-mono tabular-nums">{r.won}</td>

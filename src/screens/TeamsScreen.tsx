@@ -4,6 +4,7 @@ import { ArrowRightLeft, Plus, Upload, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type { PlayerDoc } from '../types';
+import { TeamBadge } from '../components/TeamBadge';
 
 export function TeamsScreen() {
   const { user, isAdmin, teams, players, navigate, showToast } = useApp();
@@ -183,16 +184,7 @@ export function TeamsScreen() {
                     : 'glass-card'
                 }`}
               >
-                {t.logoDataUrl ? (
-                  <img src={t.logoDataUrl} alt={t.name} className="h-10 w-10 rounded-xl object-cover" />
-                ) : (
-                  <div
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-display text-xs font-bold text-white"
-                    style={{ backgroundColor: t.primaryColor || '#2563EB' }}
-                  >
-                    {t.shortCode}
-                  </div>
-                )}
+                <TeamBadge team={t} size="md" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold text-slate-900 dark:text-white">{t.name}</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -208,11 +200,15 @@ export function TeamsScreen() {
             {activeTeam && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-white/5">
-                  <div>
-                    <h2 className="font-display text-xl font-bold">{activeTeam.name}</h2>
-                    <p className="text-xs text-slate-500">
-                      {activeTeam.shortCode} · {activeTeam.city || 'Home City TBD'}
-                    </p>
+                  <div className="flex items-center gap-3.5">
+                    <TeamBadge team={activeTeam} size="lg" />
+                    <div>
+                      <h2 className="font-display text-xl font-bold">{activeTeam.name}</h2>
+                      <p className="text-xs text-slate-500">
+                        {activeTeam.shortCode} · {activeTeam.city || 'Home City TBD'}
+                        {activeTeam.captainName ? ` · Capt: ${activeTeam.captainName}` : ''}
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"

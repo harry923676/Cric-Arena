@@ -1,5 +1,7 @@
 import { ChevronRight } from 'lucide-react';
+import { useApp } from '../context/AppContext';
 import type { MatchDoc } from '../types';
+import { TeamBadge } from './TeamBadge';
 
 export function MatchCard({
   match,
@@ -16,6 +18,9 @@ export function MatchCard({
   canScore?: boolean;
   matchHint?: string;
 }) {
+  const { teams } = useApp();
+  const teamA = teams.find((t) => t.id === match.teamAId) || null;
+  const teamB = teams.find((t) => t.id === match.teamBId) || null;
   const s = match.summary;
   const live = match.liveState;
   const statusLabel =
@@ -60,9 +65,13 @@ export function MatchCard({
         <div className="mt-4 space-y-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900/6 font-display text-xs font-bold text-slate-800 dark:bg-white/10 dark:text-white">
-                {match.teamAShort || 'T1'}
-              </span>
+              <TeamBadge
+                team={teamA}
+                teamId={match.teamAId}
+                name={match.teamAName}
+                shortCode={match.teamAShort}
+                size="sm"
+              />
               <span className="truncate font-semibold text-slate-900 dark:text-white">
                 {match.teamAName || 'Team A'}
               </span>
@@ -80,9 +89,13 @@ export function MatchCard({
 
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900/6 font-display text-xs font-bold text-slate-800 dark:bg-white/10 dark:text-white">
-                {match.teamBShort || 'T2'}
-              </span>
+              <TeamBadge
+                team={teamB}
+                teamId={match.teamBId}
+                name={match.teamBName}
+                shortCode={match.teamBShort}
+                size="sm"
+              />
               <span className="truncate font-semibold text-slate-900 dark:text-white">
                 {match.teamBName || 'Team B'}
               </span>

@@ -15,9 +15,10 @@ import { useApp } from '../context/AppContext';
 import { useMatchEvents } from '../hooks/useMatchEvents';
 import { estimateWinProbability } from '../lib/cricketEngine';
 import { PitchMapSvg, WagonWheelSvg } from '../components/CricketCharts';
+import { TeamBadge } from '../components/TeamBadge';
 
 export function MatchAnalyticsScreen() {
-  const { matches, activeMatchId, navigate } = useApp();
+  const { matches, teams, activeMatchId, navigate } = useApp();
   const match = useMemo(
     () => matches.find((m) => m.id === activeMatchId) || matches[0] || null,
     [matches, activeMatchId]
@@ -82,9 +83,27 @@ export function MatchAnalyticsScreen() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold text-blue-600 dark:text-[#38BDF8]">ICC Match Analytics</p>
-          <h1 className="mt-1 font-display text-2xl font-bold sm:text-3xl">{match.title}</h1>
+        <div className="flex items-center gap-3.5">
+          <div className="flex items-center -space-x-2">
+            <TeamBadge
+              team={teams.find((t) => t.id === match.teamAId) || null}
+              teamId={match.teamAId}
+              name={match.teamAName}
+              shortCode={match.teamAShort}
+              size="md"
+            />
+            <TeamBadge
+              team={teams.find((t) => t.id === match.teamBId) || null}
+              teamId={match.teamBId}
+              name={match.teamBName}
+              shortCode={match.teamBShort}
+              size="md"
+            />
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-blue-600 dark:text-[#38BDF8]">ICC Match Analytics</p>
+            <h1 className="mt-0.5 font-display text-2xl font-bold sm:text-3xl">{match.title}</h1>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <div className="glass-segmented flex gap-1 rounded-xl p-1">
