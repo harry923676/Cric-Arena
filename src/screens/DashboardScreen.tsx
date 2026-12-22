@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   BarChart3,
   CalendarClock,
@@ -21,6 +21,7 @@ import {
   syncDcpl2026PostponedMatches,
 } from '../lib/importDcpl2026';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { sortMatchesBySequence } from '../lib/matchSorting';
 
 export function DashboardScreen() {
   const {
@@ -92,7 +93,14 @@ export function DashboardScreen() {
     }
   };
 
-  const myMatches = user ? matches.filter((m) => m.ownerId === user.uid || isAdmin) : [];
+  const myMatches = useMemo(
+    () => (user ? sortMatchesBySequence(matches.filter((m) => m.ownerId === user.uid || isAdmin)) : []),
+    [user, matches, isAdmin]
+  );
+  const displayedMatches = useMemo(
+    () => (myMatches.length > 0 ? myMatches : sortMatchesBySequence(matches)),
+    [myMatches, matches]
+  );
   const liveCount = matches.filter((m) => m.status === 'live').length;
 
   return (
@@ -270,7 +278,7 @@ export function DashboardScreen() {
             View all
           </button>
         </div>
-        {(myMatches.length > 0 ? myMatches : matches).length === 0 ? (
+        {displayedMatches.length === 0 ? (
           <div className="glass-panel rounded-[22px] p-8 text-center text-sm text-slate-600 dark:text-slate-400">
             {dcplImported
               ? 'No matches match the current filter.'
@@ -278,7 +286,7 @@ export function DashboardScreen() {
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {(myMatches.length > 0 ? myMatches : matches).slice(0, 6).map((m) => (
+            {displayedMatches.slice(0, 6).map((m) => (
               <MatchCard
                 key={m.id}
                 match={m}

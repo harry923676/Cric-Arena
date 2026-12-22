@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MatchCard } from '../components/MatchCard';
+import { sortMatchesBySequence } from '../lib/matchSorting';
 import type { MatchDoc, MatchFormat } from '../types';
 
 function computeMatchHint(m: MatchDoc, q: string): string | undefined {
@@ -34,34 +35,33 @@ export function LiveMatchesScreen() {
 
   const filtered = useMemo(() => {
     const q = queryText.trim().toLowerCase();
-    return matches
-      .filter((m) => {
-        if (statusFilter !== 'all' && m.status !== statusFilter) return false;
-        if (formatFilter !== 'all' && m.format !== formatFilter) return false;
-        if (q) {
-          const hay = [
-            m.title,
-            m.teamAName,
-            m.teamBName,
-            m.teamAShort,
-            m.teamBShort,
-            m.venue,
-            m.city,
-            m.liveState?.striker,
-            m.liveState?.nonStriker,
-            m.liveState?.bowler,
-            ...(m.activePlayers || []),
-            ...(m.playingXIA || []),
-            ...(m.playingXIB || []),
-          ]
-            .filter(Boolean)
-            .join(' ')
-            .toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .map((match) => ({ match, hint: computeMatchHint(match, q) }));
+    const matched = matches.filter((m) => {
+      if (statusFilter !== 'all' && m.status !== statusFilter) return false;
+      if (formatFilter !== 'all' && m.format !== formatFilter) return false;
+      if (q) {
+        const hay = [
+          m.title,
+          m.teamAName,
+          m.teamBName,
+          m.teamAShort,
+          m.teamBShort,
+          m.venue,
+          m.city,
+          m.liveState?.striker,
+          m.liveState?.nonStriker,
+          m.liveState?.bowler,
+          ...(m.activePlayers || []),
+          ...(m.playingXIA || []),
+          ...(m.playingXIB || []),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return sortMatchesBySequence(matched).map((match) => ({ match, hint: computeMatchHint(match, q) }));
   }, [matches, statusFilter, formatFilter, queryText]);
 
   return (
