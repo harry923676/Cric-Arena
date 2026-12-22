@@ -10,10 +10,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { FileText, Info } from 'lucide-react';
+import { FileText, Info, Trophy } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useMatchEvents } from '../hooks/useMatchEvents';
 import { estimateWinProbability } from '../lib/cricketEngine';
+import { resolveDisplayedPotm } from '../lib/playerOfMatch';
 import { PitchMapSvg, WagonWheelSvg } from '../components/CricketCharts';
 import { TeamBadge } from '../components/TeamBadge';
 
@@ -38,6 +39,7 @@ export function MatchAnalyticsScreen() {
   }
 
   const official = match.officialScorecard && inn1.activeEvents.length === 0 ? match.officialScorecard : null;
+  const potm = match.status === 'completed' ? resolveDisplayedPotm(match, [inn1, inn2]) : null;
   const activeOfficial = official ? (selectedInn === 1 ? official.innings1 : official.innings2) : null;
   const offBoundaryRuns = activeOfficial
     ? activeOfficial.batters.reduce((s, b) => s + b.fours * 4 + b.sixes * 6, 0)
@@ -129,6 +131,29 @@ export function MatchAnalyticsScreen() {
           </button>
         </div>
       </div>
+
+      {potm && (
+        <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-amber-500/30 bg-amber-500/10 px-5 py-3.5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300">
+              <Trophy className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                Man of the Match
+              </p>
+              <p className="font-display text-base font-bold text-slate-900 dark:text-white">
+                {potm.name}
+              </p>
+            </div>
+          </div>
+          {potm.summary && (
+            <span className="font-mono text-xs font-bold tabular-nums text-amber-800 dark:text-amber-200">
+              {potm.summary}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Win Probability Indicator or Official Summary Banner */}
       {official ? (

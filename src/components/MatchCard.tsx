@@ -1,7 +1,8 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Trophy } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { MatchDoc } from '../types';
 import { TeamBadge } from './TeamBadge';
+import { resolveDisplayedPotm } from '../lib/playerOfMatch';
 
 export function MatchCard({
   match,
@@ -23,6 +24,7 @@ export function MatchCard({
   const teamB = teams.find((t) => t.id === match.teamBId) || null;
   const s = match.summary;
   const live = match.liveState;
+  const potm = match.status === 'completed' ? resolveDisplayedPotm(match) : null;
   const statusLabel =
     match.status === 'live'
       ? 'Live'
@@ -122,6 +124,15 @@ export function MatchCard({
             {match.umpireName ? `Umpire & Scoring: ${match.umpireName}` : ''}
             {match.umpireName && match.scorerName ? ' · ' : ''}
             {match.scorerName || ''}
+          </p>
+        )}
+
+        {potm && (
+          <p className="mt-1.5 flex items-center gap-1.5 truncate text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+            <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-500 dark:text-amber-400" />
+            <span className="truncate">
+              Man of the Match: <span className="text-slate-900 dark:text-white">{potm.name}</span>
+            </span>
           </p>
         )}
 

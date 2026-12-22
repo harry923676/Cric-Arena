@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
-import { BarChart3, Check, Copy, Download, Play, Share2, X, Zap } from 'lucide-react';
+import { BarChart3, Check, Copy, Download, Play, Share2, Trophy, X, Zap } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useMatchEvents } from '../hooks/useMatchEvents';
 import { formatBallBadge } from '../lib/cricketEngine';
+import { resolveDisplayedPotm } from '../lib/playerOfMatch';
 import { downloadPosterPng } from '../lib/exportPoster';
 import { TeamBadge } from '../components/TeamBadge';
 
@@ -205,10 +206,8 @@ export function MatchScorecardScreen() {
             <p className="font-semibold text-sky-300">
               {match.resultText || (match.status === 'live' ? `Run Rate: ${active.runRate.toFixed(2)} · Boundary %: ${active.boundaryPct}% · Dot %: ${active.dotPct}%` : 'Match awaiting first delivery')}
             </p>
-            {(match.playerOfMatch || tossTeamName || match.scorerName) && (
+            {(tossTeamName || match.scorerName) && (
               <p className="mt-1 text-xs text-slate-300">
-                {match.playerOfMatch ? `PoTM: ${match.playerOfMatch}` : ''}
-                {match.playerOfMatch && (tossTeamName || match.scorerName) ? ' · ' : ''}
                 {tossTeamName && match.tossDecision ? `Toss: ${tossTeamName} opt to ${match.tossDecision}` : ''}
                 {tossTeamName && match.scorerName ? ' · ' : ''}
                 {match.scorerName ? `Scorer: ${match.scorerName}` : ''}
@@ -228,6 +227,31 @@ export function MatchScorecardScreen() {
             ))}
           </div>
         </div>
+
+        {(() => {
+          const potm = match.status === 'completed' ? resolveDisplayedPotm(match, [inn1, inn2]) : null;
+          if (!potm) return null;
+          return (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/30 bg-amber-500/15 px-4 py-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400/20 text-amber-300">
+                  <Trophy className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-300">
+                    Man of the Match
+                  </p>
+                  <p className="font-display text-base font-bold text-white">{potm.name}</p>
+                </div>
+              </div>
+              {potm.summary && (
+                <span className="font-mono text-xs font-bold tabular-nums text-amber-200">
+                  {potm.summary}
+                </span>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* macOS Segmented Innings Tabs */}

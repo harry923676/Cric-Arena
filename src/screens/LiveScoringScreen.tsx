@@ -26,6 +26,11 @@ import {
 } from '../lib/cricketEngine';
 import { enqueueOfflineBallEvent } from '../lib/offlineQueue';
 import { PitchMapSvg, WagonWheelSvg } from '../components/CricketCharts';
+import {
+  rankPotmFromLiveInnings,
+  rankPotmFromOfficialScorecard,
+  resolveDisplayedPotm,
+} from '../lib/playerOfMatch';
 import type { BallEventDoc, DismissalType, ExtraType } from '../types';
 
 const DISMISSALS: DismissalType[] = [
@@ -90,6 +95,7 @@ export function LiveScoringScreen() {
 
   const [showFinishModal, setShowFinishModal] = useState(false);
   const [playerOfMatch, setPlayerOfMatch] = useState('');
+  const [useCustomPotm, setUseCustomPotm] = useState(false);
 
   const [editingEvent, setEditingEvent] = useState<BallEventDoc | null>(null);
   const [editRuns, setEditRuns] = useState(0);
@@ -189,6 +195,11 @@ export function LiveScoringScreen() {
     maxOversPerBowler > 0 && selectedBowlerBalls >= maxOversPerBowler * bpo;
 
   const bowlingSquad = players.filter((p) => p.teamId === bowlingTeamId);
+
+  const potmCandidates =
+    match.officialScorecard && inn1.activeEvents.length === 0
+      ? rankPotmFromOfficialScorecard(match.officialScorecard)
+      : rankPotmFromLiveInnings([inn1, inn2]);
 
   const recordBall = async (opts: {
     runsBat: number;
@@ -542,7 +553,11 @@ export function LiveScoringScreen() {
         resultText,
         summary: finalSummary,
         activePlayers: buildActivePlayersList(match, events),
-        playerOfMatch: playerOfMatch.trim().slice(0, 80) || inn1.batters[0]?.name || '',
+        playerOfMatch:
+          playerOfMatch.trim().slice(0, 80) ||
+          potmCandidates[0]?.name ||
+          inn1.batters[0]?.name ||
+          '',
         updatedAt: serverTimestamp(),
       });
 
@@ -740,6 +755,39 @@ export function LiveScoringScreen() {
         </div>
       </div>
 
+      {match.status === 'completed' && (() => {
+        const award = resolveDisplayedPotm(match, [inn1, inn2]);
+        return (
+          <div className="glass-panel flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-amber-500/35 bg-amber-500/10 p-5">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                <Trophy className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                  Match Complete{match.resultText ? ` · ${match.resultText}` : ''}
+                </p>
+                <p className="mt-0.5 font-display text-lg font-bold text-slate-900 dark:text-white">
+                  {award ? `Man of the Match: ${award.name}` : 'Result Finalized'}
+                </p>
+                {award?.summary && (
+                  <p className="font-mono text-xs font-semibold tabular-nums text-amber-800 dark:text-amber-200">
+                    {award.summary}
+                  </p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('scorecard', { matchId: match.id })}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-400"
+            >
+              <FileText className="h-3.5 w-3.5" /> View Scorecard
+            </button>
+          </div>
+        );
+      })()}
+
       {!canScore && (
         <div className="flex items-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">
           <ShieldAlert className="h-4 w-4 shrink-0" />
@@ -793,7 +841,17 @@ export function LiveScoringScreen() {
           </button>
           <button
             type="button"
-            onClick={() => setShowFinishModal(true)}
+            onClick={() => {
+              const suggested = match.playerOfMatch?.trim() || potmCandidates[0]?.name || '';
+              if (suggested) {
+                setPlayerOfMatch(suggested);
+                const inList = potmCandidates.some((c) => c.name.toLowerCase() === suggested.toLowerCase());
+                setUseCustomPotm(!inList && potmCandidates.length > 0);
+              } else {
+                setUseCustomPotm(true);
+              }
+              setShowFinishModal(true);
+            }}
             disabled={!canScore || match.status === 'completed'}
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-40 dark:bg-blue-600"
           >
@@ -1225,21 +1283,80 @@ export function LiveScoringScreen() {
       {/* Finish Match Modal */}
       {showFinishModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm glass-modal rounded-[22px] p-6">
+          <div className="w-full max-w-md glass-modal rounded-[22px] p-6">
             <h3 className="font-display text-lg font-bold">Complete Match</h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Seals the match scorecard and locks live scoring updates.
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Seals the match scorecard and awards Man of the Match.
             </p>
-            <input
-              type="text"
-              value={playerOfMatch}
-              onChange={(e) => setPlayerOfMatch(e.target.value)}
-              placeholder="Player of the Match"
-              className="mt-4 w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2 text-sm dark:border-white/15"
-            />
+
+            {potmCandidates[0] && (
+              <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Trophy className="h-4 w-4 shrink-0 text-amber-500" />
+                  <span className="truncate font-semibold text-slate-900 dark:text-white">
+                    Top Pick: {potmCandidates[0].name}
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                  {potmCandidates[0].summary}
+                </span>
+              </div>
+            )}
+
+            <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-slate-400">
+              Man of the Match
+              {potmCandidates.length > 0 && (
+                <select
+                  value={useCustomPotm ? '__custom__' : playerOfMatch}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__custom__') {
+                      setUseCustomPotm(true);
+                      setPlayerOfMatch('');
+                    } else {
+                      setUseCustomPotm(false);
+                      setPlayerOfMatch(val);
+                    }
+                  }}
+                  className="glass-input mt-1.5 w-full rounded-xl px-3 py-2.5 text-sm font-medium text-slate-900 outline-none dark:text-white"
+                >
+                  {potmCandidates.map((c, idx) => (
+                    <option key={c.name} value={c.name}>
+                      {idx === 0 ? '★ ' : ''}
+                      {c.name} — {c.summary}
+                    </option>
+                  ))}
+                  <option value="__custom__">Enter custom player name...</option>
+                </select>
+              )}
+            </label>
+
+            {(useCustomPotm || potmCandidates.length === 0) && (
+              <input
+                type="text"
+                value={playerOfMatch}
+                onChange={(e) => setPlayerOfMatch(e.target.value)}
+                placeholder="Enter Man of the Match player name"
+                maxLength={80}
+                className="glass-input mt-2.5 w-full rounded-xl px-3 py-2.5 text-sm text-slate-900 outline-none dark:text-white"
+              />
+            )}
+
             <div className="mt-5 flex gap-2">
-              <button type="button" onClick={() => setShowFinishModal(false)} className="flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-semibold dark:border-white/15">Cancel</button>
-              <button type="button" onClick={handleCompleteMatch} className="flex-1 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white">Finalize Result</button>
+              <button
+                type="button"
+                onClick={() => setShowFinishModal(false)}
+                className="flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-semibold dark:border-white/15"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleCompleteMatch}
+                className="flex-1 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-500"
+              >
+                Finalize Result
+              </button>
             </div>
           </div>
         </div>
