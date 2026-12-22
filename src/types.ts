@@ -119,6 +119,8 @@ export interface TournamentDoc {
   startDate?: string;
   endDate?: string;
   oversPerSide?: number;
+  powerplayOvers?: number;
+  maxOversPerBowler?: number;
   organizerId: string;
   teamIds?: string[];
   venues?: string[];
@@ -239,6 +241,7 @@ export interface MatchDoc {
   oversLimit: number;
   ballsPerOver?: number;
   powerplayOvers?: number;
+  maxOversPerBowler?: number;
   status: 'upcoming' | 'live' | 'completed' | 'abandoned';
   teamAId: string;
   teamBId: string;

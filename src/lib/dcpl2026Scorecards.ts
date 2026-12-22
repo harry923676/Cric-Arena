@@ -1250,7 +1250,7 @@ export function computeOfficialPotm(seed: CompletedDcplMatchSeed): string {
 
 export function buildOfficialScorecard(seed: CompletedDcplMatchSeed): OfficialScorecard {
   return {
-    source: 'CricHeroes PDF',
+    source: 'Official Scorecard',
     innings1: buildInningsCard(seed.innings1),
     innings2: buildInningsCard(seed.innings2),
   };

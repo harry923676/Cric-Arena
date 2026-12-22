@@ -4,6 +4,7 @@ import { Edit3, Plus, Search, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../lib/firebase';
 import { TeamBadge } from '../../components/TeamBadge';
+import { sortMatchesBySequence } from '../../lib/matchSorting';
 import type { MatchDoc, MatchFormat } from '../../types';
 
 export function AdminMatchesTab() {
@@ -21,6 +22,7 @@ export function AdminMatchesTab() {
   const [format, setFormat] = useState<MatchFormat>('Custom');
   const [oversLimit, setOversLimit] = useState(15);
   const [powerplayOvers, setPowerplayOvers] = useState(4);
+  const [maxOversPerBowler, setMaxOversPerBowler] = useState(3);
   const [scheduledAt, setScheduledAt] = useState('');
   const [venue, setVenue] = useState('');
   const [city, setCity] = useState('');
@@ -34,15 +36,16 @@ export function AdminMatchesTab() {
 
   const filtered = useMemo(() => {
     const q = queryText.trim().toLowerCase();
-    return [...matches]
-      .sort((a, b) => (a.scheduledAt || '').localeCompare(b.scheduledAt || ''))
-      .filter((m) => statusFilter === 'all' || m.status === statusFilter)
-      .filter((m) => {
-        if (!q) return true;
-        return `${m.title} ${m.teamAName || ''} ${m.teamBName || ''} ${m.venue || ''} ${m.roundLabel || ''} ${m.scheduledAt || ''}`
-          .toLowerCase()
-          .includes(q);
-      });
+    return sortMatchesBySequence(
+      matches
+        .filter((m) => statusFilter === 'all' || m.status === statusFilter)
+        .filter((m) => {
+          if (!q) return true;
+          return `${m.title} ${m.teamAName || ''} ${m.teamBName || ''} ${m.venue || ''} ${m.roundLabel || ''} ${m.scheduledAt || ''}`
+            .toLowerCase()
+            .includes(q);
+        })
+    );
   }, [matches, queryText, statusFilter]);
 
   const startEdit = (m: MatchDoc) => {
@@ -53,6 +56,7 @@ export function AdminMatchesTab() {
     setFormat(m.format);
     setOversLimit(m.oversLimit);
     setPowerplayOvers(m.powerplayOvers ?? 4);
+    setMaxOversPerBowler(m.maxOversPerBowler ?? Math.ceil(m.oversLimit / 5));
     setScheduledAt(m.scheduledAt || '');
     setVenue(m.venue || '');
     setCity(m.city || '');
@@ -82,6 +86,7 @@ export function AdminMatchesTab() {
         format,
         oversLimit: Math.max(1, Math.min(450, Number(oversLimit) || 15)),
         powerplayOvers: Math.max(0, Math.min(20, Number(powerplayOvers) || 0)),
+        maxOversPerBowler: Math.max(0, Math.min(90, Number(maxOversPerBowler) || 0)),
         scheduledAt: scheduledAt.trim().slice(0, 40),
         venue: venue.trim().slice(0, 100),
         city: city.trim().slice(0, 64),
@@ -195,14 +200,18 @@ export function AdminMatchesTab() {
                 ))}
               </select>
             </label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <label className="text-xs text-slate-500">
                 Overs
-                <input type="number" min={1} max={450} value={oversLimit} onChange={(e) => setOversLimit(Number(e.target.value))} className="glass-input mt-1 w-full rounded-xl px-3 py-2 font-mono text-sm text-slate-900 dark:text-white" />
+                <input type="number" min={1} max={450} value={oversLimit} onChange={(e) => setOversLimit(Number(e.target.value))} className="glass-input mt-1 w-full rounded-xl px-2.5 py-2 font-mono text-sm text-slate-900 dark:text-white" />
               </label>
               <label className="text-xs text-slate-500">
                 Powerplay
-                <input type="number" min={0} max={20} value={powerplayOvers} onChange={(e) => setPowerplayOvers(Number(e.target.value))} className="glass-input mt-1 w-full rounded-xl px-3 py-2 font-mono text-sm text-slate-900 dark:text-white" />
+                <input type="number" min={0} max={20} value={powerplayOvers} onChange={(e) => setPowerplayOvers(Number(e.target.value))} className="glass-input mt-1 w-full rounded-xl px-2.5 py-2 font-mono text-sm text-slate-900 dark:text-white" />
+              </label>
+              <label className="text-xs text-slate-500">
+                Max/Bowler
+                <input type="number" min={0} max={90} value={maxOversPerBowler} onChange={(e) => setMaxOversPerBowler(Number(e.target.value))} className="glass-input mt-1 w-full rounded-xl px-2.5 py-2 font-mono text-sm text-slate-900 dark:text-white" title="0 means no limit" />
               </label>
             </div>
             <label className="text-xs text-slate-500">

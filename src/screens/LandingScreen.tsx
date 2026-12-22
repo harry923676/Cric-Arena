@@ -19,6 +19,7 @@ import { MatchCard } from '../components/MatchCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { STICKER_CATALOG, StickerArtwork } from '../components/CricketStickers';
 import { rankBatters, rankBowlers } from '../lib/cricketEngine';
+import { sortMatchesBySequence } from '../lib/matchSorting';
 
 export function LandingScreen() {
   const {
@@ -52,8 +53,8 @@ export function LandingScreen() {
     [players]
   );
 
-  const liveMatches = matches.filter((m) => m.status === 'live');
-  const recentMatches = matches.filter((m) => m.status !== 'live').slice(0, 6);
+  const liveMatches = sortMatchesBySequence(matches.filter((m) => m.status === 'live'));
+  const recentMatches = sortMatchesBySequence(matches.filter((m) => m.status !== 'live')).slice(0, 6);
 
   return (
     <div className="min-h-screen text-[#0B1324] dark:text-[#F8FAFC]">

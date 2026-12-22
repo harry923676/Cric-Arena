@@ -410,10 +410,9 @@ export function MatchScorecardScreen() {
               <div className="mt-3 max-h-72 space-y-3 overflow-y-auto text-xs">
                 {official ? (
                   <div className="space-y-2 text-slate-600 dark:text-slate-300">
-                    <p>Imported from <strong className="text-slate-900 dark:text-white">{official.source}</strong> with verified batting, bowling, extras, and fall-of-wickets totals.</p>
-                    <p><strong>Run Rate:</strong> <span className="font-mono">{activeOfficial?.runRate.toFixed(2)}</span></p>
-                    <p><strong>Venue:</strong> {match.venue}{match.city ? `, ${match.city}` : ''}</p>
-                    {match.scheduledAt && <p><strong>Scheduled:</strong> {match.scheduledAt}</p>}
+                    <p><strong className="text-slate-900 dark:text-white">Run Rate:</strong> <span className="font-mono">{activeOfficial?.runRate.toFixed(2)}</span></p>
+                    <p><strong className="text-slate-900 dark:text-white">Venue:</strong> {match.venue}{match.city ? `, ${match.city}` : ''}</p>
+                    {match.scheduledAt && <p><strong className="text-slate-900 dark:text-white">Scheduled:</strong> {match.scheduledAt}</p>}
                   </div>
                 ) : active.activeEvents.length === 0 ? (
                   <p className="text-slate-500">Commentary appears live as balls are scored.</p>

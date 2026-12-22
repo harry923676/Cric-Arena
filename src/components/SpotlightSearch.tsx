@@ -3,6 +3,7 @@ import { Award, CornerDownLeft, Radio, Search, Trophy, Users, X } from 'lucide-r
 import { useApp } from '../context/AppContext';
 import type { MatchDoc } from '../types';
 import { TeamBadge, TournamentBadge } from './TeamBadge';
+import { sortMatchesBySequence } from '../lib/matchSorting';
 
 interface SpotlightResult {
   id: string;
@@ -96,7 +97,7 @@ export function SpotlightSearch() {
       });
     }
 
-    const otherMatches = matches.filter((m) => m.status !== 'live' && matchMatchesQuery(m)).slice(0, q ? 6 : 3);
+    const otherMatches = sortMatchesBySequence(matches.filter((m) => m.status !== 'live' && matchMatchesQuery(m))).slice(0, q ? 6 : 3);
     for (const m of otherMatches) {
       out.push({
         id: `match-${m.id}`,

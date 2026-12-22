@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { doc, updateDoc } from 'firebase/firestore';
-import { CalendarClock, Database, FileCheck2, Image as ImageIcon, Save, Upload } from 'lucide-react';
+import { doc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { CalendarClock, Database, FileCheck2, Image as ImageIcon, RefreshCw, Save, Upload } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../lib/firebase';
 import { seedStarterShowcase } from '../../lib/seedData';
@@ -13,7 +13,7 @@ import { AVAILABLE_BANNER_LOGOS, TournamentBadge } from '../../components/TeamBa
 import type { MatchFormat, TournamentDoc, TournamentStructure } from '../../types';
 
 export function AdminTournamentTab() {
-  const { tournaments, showToast } = useApp();
+  const { tournaments, matches, showToast } = useApp();
   const [selectedId, setSelectedId] = useState(tournaments[0]?.id || '');
   const active = tournaments.find((t) => t.id === selectedId) || tournaments[0] || null;
 
@@ -22,6 +22,8 @@ export function AdminTournamentTab() {
   const [format, setFormat] = useState<MatchFormat>('Custom');
   const [structure, setStructure] = useState<TournamentStructure>('League');
   const [oversPerSide, setOversPerSide] = useState(15);
+  const [powerplayOvers, setPowerplayOvers] = useState(4);
+  const [maxOversPerBowler, setMaxOversPerBowler] = useState(3);
   const [city, setCity] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -31,6 +33,7 @@ export function AdminTournamentTab() {
   const [logoDataUrl, setLogoDataUrl] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const [syncingRules, setSyncingRules] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,7 +43,10 @@ export function AdminTournamentTab() {
     setStatus(active.status);
     setFormat(active.format);
     setStructure(active.structure);
-    setOversPerSide(active.oversPerSide || 15);
+    const ov = active.oversPerSide || 15;
+    setOversPerSide(ov);
+    setPowerplayOvers(active.powerplayOvers ?? Math.min(6, Math.floor(ov / 3)));
+    setMaxOversPerBowler(active.maxOversPerBowler ?? Math.ceil(ov / 5));
     setCity(active.city || '');
     setStartDate(active.startDate || '');
     setEndDate(active.endDate || '');
@@ -69,6 +75,9 @@ export function AdminTournamentTab() {
       showToast('Tournament name must be at least 2 characters.', 'error');
       return;
     }
+    const cleanOvers = Math.max(1, Math.min(450, Number(oversPerSide) || 15));
+    const cleanPP = Math.max(0, Math.min(20, Number(powerplayOvers) || 0));
+    const cleanBowlerMax = Math.max(0, Math.min(90, Number(maxOversPerBowler) || 0));
     setSaving(true);
     try {
       await updateDoc(doc(db, 'tournaments', active.id), {
@@ -76,7 +85,9 @@ export function AdminTournamentTab() {
         status,
         format,
         structure,
-        oversPerSide: Math.max(1, Math.min(450, Number(oversPerSide) || 15)),
+        oversPerSide: cleanOvers,
+        powerplayOvers: cleanPP,
+        maxOversPerBowler: cleanBowlerMax,
         city: city.trim().slice(0, 64),
         startDate: startDate.trim().slice(0, 32),
         endDate: endDate.trim().slice(0, 32),
@@ -85,11 +96,48 @@ export function AdminTournamentTab() {
         description: description.trim().slice(0, 500),
         logoDataUrl: logoDataUrl.trim().slice(0, 180000),
       });
-      showToast(`Updated ${cleanName}.`, 'success');
+      showToast(`Updated ${cleanName} rules and details.`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to save tournament.', 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const upcomingCount = active
+    ? matches.filter((m) => m.tournamentId === active.id && m.status === 'upcoming').length
+    : 0;
+
+  const handleSyncRulesToUpcoming = async () => {
+    if (!active) return;
+    const targets = matches.filter((m) => m.tournamentId === active.id && m.status === 'upcoming');
+    if (targets.length === 0) {
+      showToast('No upcoming matches found for this tournament.', 'info');
+      return;
+    }
+    const cleanOvers = Math.max(1, Math.min(450, Number(oversPerSide) || 15));
+    const cleanPP = Math.max(0, Math.min(20, Number(powerplayOvers) || 0));
+    const cleanBowlerMax = Math.max(0, Math.min(90, Number(maxOversPerBowler) || 0));
+    setSyncingRules(true);
+    try {
+      const batch = writeBatch(db);
+      for (const m of targets) {
+        batch.update(doc(db, 'matches', m.id), {
+          oversLimit: cleanOvers,
+          powerplayOvers: cleanPP,
+          maxOversPerBowler: cleanBowlerMax,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      showToast(
+        `Synced ${cleanOvers} ov / ${cleanPP} PP / ${cleanBowlerMax > 0 ? `${cleanBowlerMax} ov/bowler` : 'no bowler cap'} to ${targets.length} upcoming match${targets.length === 1 ? '' : 'es'}.`,
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to sync tournament rules.', 'error');
+    } finally {
+      setSyncingRules(false);
     }
   };
 
@@ -111,7 +159,7 @@ export function AdminTournamentTab() {
       <div className="glass-panel rounded-[22px] p-5">
         <h3 className="font-display text-base font-bold">Quick Sync &amp; Data Tools</h3>
         <p className="mt-1 text-xs text-slate-500">
-          One-click updates to push official DCPL-2026 logos, completed PDF scorecards, schedule postponements, or starter showcase data to Firestore.
+          One-click updates to push official DCPL-2026 logos, completed official scorecards, schedule postponements, or starter showcase data to Firestore.
         </p>
         <div className="mt-4 flex flex-wrap gap-2.5">
           <button
@@ -173,10 +221,21 @@ export function AdminTournamentTab() {
                 ))}
               </select>
             </div>
-            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white">
-              <Save className="h-3.5 w-3.5" />
-              {saving ? 'Saving...' : 'Save Tournament'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={syncingRules || upcomingCount === 0}
+                onClick={handleSyncRulesToUpcoming}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-600/40 bg-blue-500/10 px-3.5 py-2 text-xs font-semibold text-blue-700 disabled:opacity-50 dark:border-[#39FF88]/40 dark:bg-[#39FF88]/10 dark:text-[#39FF88]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncingRules ? 'animate-spin' : ''}`} />
+                {syncingRules ? 'Syncing...' : `Sync Rules to Upcoming (${upcomingCount})`}
+              </button>
+              <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white">
+                <Save className="h-3.5 w-3.5" />
+                {saving ? 'Saving...' : 'Save Tournament'}
+              </button>
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -213,8 +272,16 @@ export function AdminTournamentTab() {
               </select>
             </label>
             <label className="text-xs text-slate-500">
-              Overs per Side
+              Overs per Inning
               <input type="number" min={1} max={450} value={oversPerSide} onChange={(e) => setOversPerSide(Number(e.target.value))} className="glass-input mt-1 w-full rounded-xl px-3 py-2 font-mono text-sm text-slate-900 dark:text-white" />
+            </label>
+            <label className="text-xs text-slate-500">
+              Powerplay Overs
+              <input type="number" min={0} max={20} value={powerplayOvers} onChange={(e) => setPowerplayOvers(Number(e.target.value))} className="glass-input mt-1 w-full rounded-xl px-3 py-2 font-mono text-sm text-slate-900 dark:text-white" />
+            </label>
+            <label className="text-xs text-slate-500">
+              Max Overs per Bowler (0 = none)
+              <input type="number" min={0} max={90} value={maxOversPerBowler} onChange={(e) => setMaxOversPerBowler(Number(e.target.value))} className="glass-input mt-1 w-full rounded-xl px-3 py-2 font-mono text-sm text-slate-900 dark:text-white" />
             </label>
             <label className="text-xs text-slate-500">
               Start Date

@@ -134,7 +134,7 @@ export function MatchAnalyticsScreen() {
       {official ? (
         <div className="glass-panel rounded-[22px] p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-bold">Official PDF Scorecard Summary</h2>
+            <h2 className="font-display text-sm font-bold">Official Match Summary</h2>
             <span className="text-xs font-semibold text-blue-600 dark:text-[#39FF88]">
               {match.resultText}
             </span>
@@ -142,7 +142,7 @@ export function MatchAnalyticsScreen() {
           <p className="mt-2 flex items-start gap-1.5 text-xs text-slate-600 dark:text-slate-400">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              Innings efficiency metrics below are exact from the CricHeroes PDF. Over-by-over Worm, Manhattan, Wagon Wheel, and Pitch Map charts require live ball-by-ball logging.
+              Innings efficiency metrics below are computed from the official scorecard. Over-by-over Worm, Manhattan, Wagon Wheel, and Pitch Map charts appear for matches logged ball-by-ball.
             </span>
           </p>
         </div>

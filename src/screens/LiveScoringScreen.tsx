@@ -8,6 +8,7 @@ import {
   FileText,
   Redo2,
   ShieldAlert,
+  Sparkles,
   Trophy,
   Undo2,
   Zap,
@@ -47,6 +48,7 @@ export function LiveScoringScreen() {
     isAdmin,
     matches,
     players,
+    tournaments,
     activeMatchId,
     navigate,
     isOnline,
@@ -92,6 +94,8 @@ export function LiveScoringScreen() {
   const [editingEvent, setEditingEvent] = useState<BallEventDoc | null>(null);
   const [editRuns, setEditRuns] = useState(0);
   const [editComm, setEditComm] = useState('');
+  const [aiPendingIds, setAiPendingIds] = useState<Record<string, boolean>>({});
+  const [aiErrorBanner, setAiErrorBanner] = useState<string | null>(null);
 
   const currentComp =
     inningsNo === 1 ? inn1 : inningsNo === 2 ? inn2 : inningsNo === 3 ? super1 : super2;
@@ -156,6 +160,36 @@ export function LiveScoringScreen() {
     Boolean(match.powerplayOvers && match.powerplayOvers > 0) &&
     currentComp.legalBalls < (match.powerplayOvers || 0) * bpo;
 
+  const bowlingTeamId = battingTeamId === match.teamAId ? match.teamBId : match.teamAId;
+  const bowlingTeamName = bowlingTeamId === match.teamAId ? match.teamAName : match.teamBName;
+
+  const linkedTournament = tournaments.find((t) => t.id === match.tournamentId);
+  const maxOversPerBowler =
+    inningsNo >= 3
+      ? 1
+      : match.maxOversPerBowler !== undefined
+      ? match.maxOversPerBowler
+      : linkedTournament?.maxOversPerBowler ?? 0;
+
+  const bowlerLegalBallsMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const ev of currentComp.activeEvents) {
+      if (!ev.isLegal) continue;
+      const key = (ev.bowlerName || '').trim().toLowerCase();
+      if (!key) continue;
+      map.set(key, (map.get(key) || 0) + 1);
+    }
+    return map;
+  }, [currentComp.activeEvents]);
+
+  const formatOversFromBalls = (balls: number) => `${Math.floor(balls / bpo)}.${balls % bpo}`;
+  const selectedBowlerKey = (bowlerName || activeBowler).trim().toLowerCase();
+  const selectedBowlerBalls = bowlerLegalBallsMap.get(selectedBowlerKey) || 0;
+  const isBowlerLimitReached =
+    maxOversPerBowler > 0 && selectedBowlerBalls >= maxOversPerBowler * bpo;
+
+  const bowlingSquad = players.filter((p) => p.teamId === bowlingTeamId);
+
   const recordBall = async (opts: {
     runsBat: number;
     overrideExtraType?: ExtraType;
@@ -167,6 +201,13 @@ export function LiveScoringScreen() {
   }) => {
     if (!canScore || !user) {
       showToast('Sign in as the match owner or scorer to record deliveries.', 'error');
+      return;
+    }
+    if (isBowlerLimitReached) {
+      showToast(
+        `${bowlerName || activeBowler} has completed their ${maxOversPerBowler}-over limit. Pick another bowler.`,
+        'error'
+      );
       return;
     }
 
@@ -214,6 +255,7 @@ export function LiveScoringScreen() {
     });
     const isWon = Boolean(target && nextComp.runs >= target);
     const sticker = detectStickerForEvent(tempEv, currentComp, nextComp, isWon);
+    const hadCustomNote = Boolean(customComment.trim());
     const commentary = (customComment.trim() || generateAutoCommentary(draft)).slice(0, 280);
 
     const payload = {
@@ -317,6 +359,75 @@ export function LiveScoringScreen() {
         status: match.status === 'upcoming' ? 'live' : match.status,
         updatedAt: serverTimestamp(),
       });
+
+      // Automatically generate English TV-style AI commentary on every ball (unless scorer typed a custom note)
+      if (!hadCustomNote && isOnline) {
+        const strikerStats = nextComp.batters.find(
+          (b) => b.name.toLowerCase() === (draft.strikerName || '').toLowerCase()
+        );
+        const overBallLabel = formatBallBadge(tempEv);
+        setAiPendingIds((prev) => ({ ...prev, [eventId]: true }));
+        void (async () => {
+          try {
+            const resp = await fetch('/api/ai/commentary', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                matchTitle: match.title,
+                format: match.format,
+                venue: match.venue || match.city || '',
+                innings: inningsNo,
+                battingTeam: battingTeamName || battingTeamShort || 'Batting',
+                bowlingTeam: bowlingTeamName || 'Bowling',
+                overBallLabel,
+                strikerName: draft.strikerName,
+                nonStrikerName: draft.nonStrikerName,
+                bowlerName: draft.bowlerName,
+                runsBat: draft.runsBat,
+                extraType: draft.extraType,
+                extraRuns: draft.extraRuns,
+                penaltyRuns: draft.penaltyRuns,
+                wicketType: draft.wicketType,
+                dismissedPlayerName: draft.dismissedPlayerName,
+                fielderName: draft.fielderName,
+                nextBatterName: draft.nextBatterName,
+                scoreAfter: `${nextComp.runs}/${nextComp.wickets}`,
+                oversAfter: nextComp.oversFormatted,
+                crr: nextComp.runRate,
+                target,
+                runsNeeded: nextRunsNeeded,
+                ballsLeft: nextBallsLeft,
+                rrr: nextRrr,
+                isPowerplay,
+                isFreeHit: draft.isFreeHit,
+                isSuperOver: draft.isSuperOver,
+                isWon,
+                isAllOut: nextComp.wickets >= 10,
+                strikerRuns: strikerStats?.runs,
+                strikerBalls: strikerStats?.balls,
+              }),
+            });
+            const data = (await resp.json().catch(() => ({}))) as { commentary?: string; error?: string };
+            if (!resp.ok || !data.commentary) {
+              const errMsg = data.error || 'AI commentary service returned an error.';
+              setAiErrorBanner(errMsg);
+              return;
+            }
+            setAiErrorBanner(null);
+            await updateDoc(doc(db, 'matches', match.id, 'events', eventId), {
+              commentary: data.commentary.slice(0, 280),
+            });
+          } catch (aiErr) {
+            setAiErrorBanner(aiErr instanceof Error ? aiErr.message : 'Unable to reach AI commentary service.');
+          } finally {
+            setAiPendingIds((prev) => {
+              const next = { ...prev };
+              delete next[eventId];
+              return next;
+            });
+          }
+        })();
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `matches/${match.id}/events/${eventId}`);
     }
@@ -716,12 +827,27 @@ export function LiveScoringScreen() {
                 />
               </label>
               <label className="block text-xs font-medium text-slate-500">
-                Bowler
+                <span className="flex items-center justify-between gap-2">
+                  <span>Bowler</span>
+                  {maxOversPerBowler > 0 && (
+                    <span
+                      className={`font-mono text-[11px] font-bold tabular-nums ${
+                        isBowlerLimitReached ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-[#39FF88]'
+                      }`}
+                    >
+                      {formatOversFromBalls(selectedBowlerBalls)} / {maxOversPerBowler} ov
+                    </span>
+                  )}
+                </span>
                 <input
                   list="player-names-list"
                   value={bowlerName}
                   onChange={(e) => setBowlerName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm text-slate-900 dark:border-white/15 dark:text-white"
+                  className={`mt-1 w-full rounded-lg border bg-transparent px-3 py-2 text-sm text-slate-900 dark:text-white ${
+                    isBowlerLimitReached
+                      ? 'border-rose-500 ring-1 ring-rose-500/40'
+                      : 'border-slate-200 dark:border-white/15'
+                  }`}
                 />
               </label>
             </div>
@@ -730,6 +856,41 @@ export function LiveScoringScreen() {
                 <option key={n} value={n} />
               ))}
             </datalist>
+            {bowlingSquad.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-slate-500 mr-1">Bowlers:</span>
+                {bowlingSquad.slice(0, 11).map((p) => {
+                  const balls = bowlerLegalBallsMap.get(p.name.trim().toLowerCase()) || 0;
+                  const maxed = maxOversPerBowler > 0 && balls >= maxOversPerBowler * bpo;
+                  const selected = (bowlerName || activeBowler).trim().toLowerCase() === p.name.trim().toLowerCase();
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      disabled={maxed}
+                      onClick={() => setBowlerName(p.name)}
+                      className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                        maxed
+                          ? 'cursor-not-allowed border-rose-300/60 bg-rose-500/10 text-rose-500 line-through opacity-60 dark:border-rose-500/30'
+                          : selected
+                          ? 'border-blue-600 bg-blue-50 text-blue-700 dark:border-[#39FF88] dark:bg-[#39FF88]/10 dark:text-[#39FF88]'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-900/5 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      {p.name.split(' ')[0]} {balls > 0 ? `(${formatOversFromBalls(balls)})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {isBowlerLimitReached && (
+              <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                <ShieldAlert className="h-4 w-4 shrink-0" />
+                <span>
+                  {bowlerName || activeBowler} has reached the {maxOversPerBowler}-over limit ({formatOversFromBalls(selectedBowlerBalls)} / {maxOversPerBowler} ov). Select another bowler to continue scoring.
+                </span>
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-white/5">
               <button
                 type="button"
@@ -839,7 +1000,7 @@ export function LiveScoringScreen() {
                 <button
                   key={btn.r}
                   type="button"
-                  disabled={!canScore || match.status === 'completed'}
+                  disabled={!canScore || match.status === 'completed' || isBowlerLimitReached}
                   onClick={() => recordBall({ runsBat: btn.r })}
                   className={`flex min-h-[68px] flex-col items-center justify-center rounded-2xl font-display transition active:scale-[0.96] disabled:opacity-40 ${btn.cls}`}
                 >
@@ -850,7 +1011,7 @@ export function LiveScoringScreen() {
 
               <button
                 type="button"
-                disabled={!canScore || match.status === 'completed'}
+                disabled={!canScore || match.status === 'completed' || isBowlerLimitReached}
                 onClick={() => {
                   setWicketType(currentComp.isNextBallFreeHit ? 'Run Out' : 'Caught');
                   setShowWicket(true);
@@ -868,7 +1029,7 @@ export function LiveScoringScreen() {
               type="text"
               value={customComment}
               onChange={(e) => setCustomComment(e.target.value)}
-              placeholder="Optional custom commentary note for this delivery..."
+              placeholder="Optional manual commentary (leave blank for automatic AI TV commentary)..."
               className="mt-3 w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-white/10"
             />
           </div>
@@ -876,7 +1037,17 @@ export function LiveScoringScreen() {
 
         {/* Right: Ball-by-Ball Log with Correction Trigger */}
         <div className="glass-panel rounded-[22px] p-5 lg:col-span-5">
-          <h2 className="font-display text-base font-bold">Innings Commentary & Audit Log</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold">Innings Commentary & Audit Log</h2>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-[#39FF88]">
+              <Sparkles className="h-3.5 w-3.5" /> Auto AI TV
+            </span>
+          </div>
+          {aiErrorBanner && (
+            <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+              AI commentary unavailable: {aiErrorBanner}
+            </div>
+          )}
           <div className="mt-4 max-h-[440px] divide-y divide-slate-100 overflow-y-auto dark:divide-white/5">
             {currentComp.activeEvents.length === 0 ? (
               <p className="py-10 text-center text-sm text-slate-500">
@@ -892,6 +1063,11 @@ export function LiveScoringScreen() {
                       </span>
                       <span>·</span>
                       <span className="truncate">{ev.bowlerName} to {ev.strikerName}</span>
+                      {aiPendingIds[ev.id] && (
+                        <span className="ml-auto shrink-0 text-[10px] font-semibold text-blue-600 dark:text-[#38BDF8]">
+                          AI writing…
+                        </span>
+                      )}
                     </div>
                     <p className="mt-1 text-xs text-slate-700 dark:text-slate-200">{ev.commentary}</p>
                   </div>

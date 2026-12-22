@@ -151,7 +151,7 @@ service cloud.firestore {
       return data.keys().hasAll(['name', 'format', 'structure', 'status', 'organizerId', 'createdAt'])
         && data.keys().hasOnly([
           'name', 'format', 'structure', 'status', 'city',
-          'startDate', 'endDate', 'oversPerSide', 'organizerId',
+          'startDate', 'endDate', 'oversPerSide', 'powerplayOvers', 'maxOversPerBowler', 'organizerId',
           'teamIds', 'venues', 'umpires', 'description', 'logoDataUrl', 'isSeeded', 'createdAt'
         ])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
@@ -162,6 +162,8 @@ service cloud.firestore {
         && isOptionalShortString(data, 'startDate', 32)
         && isOptionalShortString(data, 'endDate', 32)
         && (!( 'oversPerSide' in data) || (data.oversPerSide is number && data.oversPerSide >= 1 && data.oversPerSide <= 450))
+        && (!( 'powerplayOvers' in data) || (data.powerplayOvers is number && data.powerplayOvers >= 0 && data.powerplayOvers <= 20))
+        && (!( 'maxOversPerBowler' in data) || (data.maxOversPerBowler is number && data.maxOversPerBowler >= 0 && data.maxOversPerBowler <= 90))
         && data.organizerId is string && data.organizerId.size() <= 128
         && (!( 'teamIds' in data) || (data.teamIds is list && data.teamIds.size() <= 32))
         && (!( 'venues' in data) || (data.venues is list && data.venues.size() <= 16))
@@ -176,7 +178,7 @@ service cloud.firestore {
       return data.keys().hasAll(['title', 'format', 'oversLimit', 'status', 'teamAId', 'teamBId', 'ownerId', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'title', 'tournamentId', 'roundLabel', 'format', 'oversLimit', 'ballsPerOver',
-          'powerplayOvers', 'status', 'teamAId', 'teamBId', 'teamAName', 'teamBName',
+          'powerplayOvers', 'maxOversPerBowler', 'status', 'teamAId', 'teamBId', 'teamAName', 'teamBName',
           'teamAShort', 'teamBShort', 'venue', 'city', 'scheduledAt', 'umpireName',
           'scorerName', 'ownerId', 'scorerIds', 'tossWinnerId', 'tossDecision',
           'playingXIA', 'playingXIB', 'resultText', 'winnerTeamId', 'playerOfMatch',
@@ -189,6 +191,7 @@ service cloud.firestore {
         && data.oversLimit is number && data.oversLimit >= 1 && data.oversLimit <= 450
         && (!( 'ballsPerOver' in data) || (data.ballsPerOver is number && data.ballsPerOver >= 4 && data.ballsPerOver <= 8))
         && (!( 'powerplayOvers' in data) || (data.powerplayOvers is number && data.powerplayOvers >= 0 && data.powerplayOvers <= 20))
+        && (!( 'maxOversPerBowler' in data) || (data.maxOversPerBowler is number && data.maxOversPerBowler >= 0 && data.maxOversPerBowler <= 90))
         && data.status in ['upcoming', 'live', 'completed', 'abandoned']
         && data.teamAId is string && data.teamAId.size() <= 128
         && data.teamBId is string && data.teamBId.size() <= 128
@@ -466,7 +469,7 @@ service cloud.firestore {
             && existing().status != 'completed'
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'format', 'structure', 'status', 'city',
-              'startDate', 'endDate', 'oversPerSide', 'teamIds',
+              'startDate', 'endDate', 'oversPerSide', 'powerplayOvers', 'maxOversPerBowler', 'teamIds',
               'venues', 'umpires', 'description', 'logoDataUrl'
             ])
           )

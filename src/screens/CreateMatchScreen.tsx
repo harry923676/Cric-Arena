@@ -6,13 +6,13 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type { MatchFormat } from '../types';
 import { TeamBadge } from '../components/TeamBadge';
 
-const FORMAT_DEFAULTS: Record<MatchFormat, { overs: number; pp: number; bpo: number }> = {
-  T20: { overs: 20, pp: 6, bpo: 6 },
-  ODI: { overs: 50, pp: 10, bpo: 6 },
-  Test: { overs: 90, pp: 0, bpo: 6 },
-  T10: { overs: 10, pp: 3, bpo: 6 },
-  'Box Cricket': { overs: 8, pp: 2, bpo: 6 },
-  Custom: { overs: 6, pp: 1, bpo: 6 },
+const FORMAT_DEFAULTS: Record<MatchFormat, { overs: number; pp: number; bpo: number; maxBowler: number }> = {
+  T20: { overs: 20, pp: 6, bpo: 6, maxBowler: 4 },
+  ODI: { overs: 50, pp: 10, bpo: 6, maxBowler: 10 },
+  Test: { overs: 90, pp: 0, bpo: 6, maxBowler: 0 },
+  T10: { overs: 10, pp: 3, bpo: 6, maxBowler: 2 },
+  'Box Cricket': { overs: 8, pp: 2, bpo: 6, maxBowler: 2 },
+  Custom: { overs: 6, pp: 1, bpo: 6, maxBowler: 2 },
 };
 
 export function CreateMatchScreen() {
@@ -22,6 +22,7 @@ export function CreateMatchScreen() {
   const [oversLimit, setOversLimit] = useState(20);
   const [ballsPerOver, setBallsPerOver] = useState(6);
   const [powerplayOvers, setPowerplayOvers] = useState(6);
+  const [maxOversPerBowler, setMaxOversPerBowler] = useState(4);
   const [tournamentId, setTournamentId] = useState('');
   const [venue, setVenue] = useState('');
   const [city, setCity] = useState('');
@@ -43,6 +44,7 @@ export function CreateMatchScreen() {
     setOversLimit(FORMAT_DEFAULTS[f].overs);
     setPowerplayOvers(FORMAT_DEFAULTS[f].pp);
     setBallsPerOver(FORMAT_DEFAULTS[f].bpo);
+    setMaxOversPerBowler(FORMAT_DEFAULTS[f].maxBowler);
   };
 
   const teamAObj = teams.find((t) => t.id === teamAId);
@@ -85,6 +87,7 @@ export function CreateMatchScreen() {
         oversLimit: Math.max(1, Math.min(450, Number(oversLimit) || 20)),
         ballsPerOver: Math.max(4, Math.min(8, Number(ballsPerOver) || 6)),
         powerplayOvers: Math.max(0, Math.min(20, Number(powerplayOvers) || 0)),
+        maxOversPerBowler: Math.max(0, Math.min(90, Number(maxOversPerBowler) || 0)),
         status: 'live',
         teamAId: idA,
         teamBId: idB,
@@ -154,7 +157,7 @@ export function CreateMatchScreen() {
             ))}
           </div>
 
-          <div className="mt-5 grid gap-4 sm:grid-cols-3">
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
               Overs per innings
               <input
@@ -185,6 +188,17 @@ export function CreateMatchScreen() {
                 max={20}
                 value={powerplayOvers}
                 onChange={(e) => setPowerplayOvers(Number(e.target.value))}
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2 font-mono text-sm text-slate-900 dark:border-white/15 dark:text-white"
+              />
+            </label>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+              Max overs / bowler (0 = none)
+              <input
+                type="number"
+                min={0}
+                max={90}
+                value={maxOversPerBowler}
+                onChange={(e) => setMaxOversPerBowler(Number(e.target.value))}
                 className="mt-1.5 w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2 font-mono text-sm text-slate-900 dark:border-white/15 dark:text-white"
               />
             </label>
@@ -345,7 +359,19 @@ export function CreateMatchScreen() {
               Tournament (optional)
               <select
                 value={tournamentId}
-                onChange={(e) => setTournamentId(e.target.value)}
+                onChange={(e) => {
+                  const nextTid = e.target.value;
+                  setTournamentId(nextTid);
+                  const tr = tournaments.find((x) => x.id === nextTid);
+                  if (tr) {
+                    setFormat(tr.format);
+                    const ov = tr.oversPerSide || oversLimit;
+                    setOversLimit(ov);
+                    setPowerplayOvers(tr.powerplayOvers ?? Math.min(6, Math.floor(ov / 3)));
+                    setMaxOversPerBowler(tr.maxOversPerBowler ?? Math.ceil(ov / 5));
+                    if (!city && tr.city) setCity(tr.city);
+                  }
+                }}
                 className="mt-1.5 w-full glass-input rounded-xl px-3 py-2 text-sm outline-none"
               >
                 <option value="">Friendly / Standalone</option>

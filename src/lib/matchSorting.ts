@@ -7,8 +7,12 @@ function getStatusRank(status: MatchDoc['status']): number {
 }
 
 /**
- * Parses `scheduledAt` strings such as "2026-12-25 08:30", "2026-12-25T08:30",
- * or "2026-12-25" into a comparable epoch millisecond timestamp.
+ * Parses `scheduledAt` strings into a comparable local epoch timestamp.
+ * Handles all common formats consistently across Chrome, Safari, and Firefox:
+ *   - "2026-12-25 08:00" / "2026-12-25 8:00"
+ *   - "2026-12-25T08:00" / "2026-12-25T8:00"
+ *   - "2026-12-25 8:00 AM" / "2026-12-25 2:00 PM"
+ *   - "2026-12-25" (treated as 00:00 local time)
  * Returns null for empty or unparseable values so TBD fixtures sort last.
  */
 export function parseScheduledTimestamp(scheduledAt?: string): number | null {
@@ -16,23 +20,34 @@ export function parseScheduledTimestamp(scheduledAt?: string): number | null {
   const trimmed = scheduledAt.trim();
   if (!trimmed) return null;
 
-  // Normalize "YYYY-MM-DD HH:mm(:ss)" to ISO "YYYY-MM-DDTHH:mm(:ss)" for Safari compatibility
-  let normalized = trimmed.replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})/, '$1T$2');
-  // Pad single-digit hours like "2026-12-25T8:30" -> "2026-12-25T08:30"
-  normalized = normalized.replace(/T(\d):/, 'T0$1:');
-  // Treat date-only strings as start of day local time
-  if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
-    normalized = `${normalized}T00:00`;
+  const explicit = trimmed.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i
+  );
+  if (explicit) {
+    const year = Number(explicit[1]);
+    const month = Number(explicit[2]) - 1;
+    const day = Number(explicit[3]);
+    let hour = explicit[4] !== undefined ? Number(explicit[4]) : 0;
+    const minute = explicit[5] !== undefined ? Number(explicit[5]) : 0;
+    const second = explicit[6] !== undefined ? Number(explicit[6]) : 0;
+    const meridiem = explicit[7]?.toUpperCase();
+
+    if (meridiem === 'PM' && hour < 12) hour += 12;
+    if (meridiem === 'AM' && hour === 12) hour = 0;
+
+    const dt = new Date(year, month, day, hour, minute, second, 0);
+    return Number.isFinite(dt.getTime()) ? dt.getTime() : null;
   }
 
+  const normalized = trimmed.replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})/, '$1T$2').replace(/T(\d):/, 'T0$1:');
   const parsed = Date.parse(normalized);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
 /**
- * Canonical match ordering:
+ * Canonical fixture ordering:
  *   1. Live matches (soonest scheduled first)
- *   2. Upcoming matches (soonest scheduled first — next match is #1)
+ *   2. Upcoming matches (strict ascending date & clock time: e.g. 08:00 -> 11:00 -> 14:00)
  *   3. Completed / Abandoned matches (most recently played first)
  * Missing or TBD dates always fall to the bottom of their status group.
  */

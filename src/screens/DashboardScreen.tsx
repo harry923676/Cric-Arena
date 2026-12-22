@@ -195,7 +195,7 @@ export function DashboardScreen() {
                 Sync 9 Completed Scorecards &amp; Official Player Names
               </p>
               <p className="mt-0.5 text-xs text-slate-700 dark:text-slate-300">
-                Loads exact CricHeroes results for 13, 19 &amp; 20 Dec (m04–m12), renames all 90 squad players, updates city to Hyderabad (Telangana), computes Player of the Match, and updates ICC Points Table &amp; Leaderboards.
+                Loads official match results for 13, 19 &amp; 20 Dec (m04–m12), renames all 90 squad players, updates city to Hyderabad (Telangana), computes Player of the Match, and updates ICC Points Table &amp; Leaderboards.
               </p>
             </div>
           </div>
