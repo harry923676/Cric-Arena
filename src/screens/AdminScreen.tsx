@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { Plus, Shield, Trash2 } from 'lucide-react';
+import { Download, Film, Plus, Shield, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { BOOTSTRAPPED_ADMIN_EMAIL, db } from '../lib/firebase';
 import { AdminMatchesTab } from './admin/AdminMatchesTab';
@@ -9,7 +9,7 @@ import { AdminTeamsTab } from './admin/AdminTeamsTab';
 import { AdminScorecardsTab } from './admin/AdminScorecardsTab';
 import { AdminTournamentTab } from './admin/AdminTournamentTab';
 
-type AdminTabId = 'matches' | 'players' | 'teams' | 'scorecards' | 'tournament' | 'reports';
+type AdminTabId = 'matches' | 'players' | 'teams' | 'scorecards' | 'tournament' | 'reports' | 'promo';
 
 interface AdminEntry {
   uid: string;
@@ -24,6 +24,7 @@ const ADMIN_TABS: Array<{ id: AdminTabId; label: string }> = [
   { id: 'scorecards', label: 'Scorecards' },
   { id: 'tournament', label: 'Tournament' },
   { id: 'reports', label: 'Reports & Admins' },
+  { id: 'promo', label: '4K Promo Video' },
 ];
 
 export function AdminScreen() {
@@ -275,6 +276,112 @@ export function AdminScreen() {
           </div>
         </div>
       )}
+      {activeTab === 'promo' && <AdminPromoVideoPanel />}
     </div>
   );
 }
+
+function AdminPromoVideoPanel() {
+  const { user, showToast } = useApp();
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [errorText, setErrorText] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+
+    async function loadPromoVideo() {
+      if (!user) return;
+      setLoading(true);
+      setErrorText('');
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch('/api/admin/promo-video', {
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        if (!res.ok) {
+          throw new Error(res.status === 403 ? 'Administrator access required.' : `Failed to load (${res.status})`);
+        }
+        const blob = await res.blob();
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setVideoUrl(objectUrl);
+      } catch (err) {
+        if (!active) return;
+        setErrorText(err instanceof Error ? err.message : 'Unable to load 4K promotional video.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadPromoVideo();
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [user]);
+
+  const handleDownload = () => {
+    if (!videoUrl) {
+      showToast('Video is still loading.', 'info');
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = videoUrl;
+    link.download = 'cric-arena-promo-4k.mp4';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  return (
+    <div className="glass-panel rounded-[22px] p-6">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-[#39FF88]">
+            <Film className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Cric-Arena 4K Promotional Video
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Admin Only · 3840 × 2160 UHD · 30 seconds · 30 fps · H.264 / AAC
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleDownload}
+          disabled={loading || !videoUrl}
+          className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white whitespace-nowrap transition hover:bg-blue-700 disabled:opacity-60 dark:bg-[#39FF88] dark:text-[#070E1A] dark:hover:bg-[#2ee578]"
+        >
+          <Download className="h-4 w-4 shrink-0" />
+          <span>{loading ? 'Loading MP4...' : 'Download 4K MP4 (16 MB)'}</span>
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="flex aspect-video w-full items-center justify-center rounded-2xl bg-[#070E1A] text-sm font-medium text-slate-300">
+          Loading 4K promotional video...
+        </div>
+      ) : errorText ? (
+        <div className="flex aspect-video w-full flex-col items-center justify-center rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center">
+          <p className="text-sm font-semibold text-rose-500">{errorText}</p>
+        </div>
+      ) : videoUrl ? (
+        <video
+          controls
+          playsInline
+          preload="metadata"
+          src={videoUrl}
+          className="aspect-video w-full rounded-2xl bg-[#070E1A]"
+        />
+      ) : null}
+    </div>
+  );
+}
+

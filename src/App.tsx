@@ -4,9 +4,7 @@ import {
   Award,
   BarChart3,
   Bell,
-  Download,
   FileText,
-  Film,
   Home,
   LayoutDashboard,
   LogIn,
@@ -155,7 +153,6 @@ function DrawerContent({
   resolvedTheme,
   onToggleTheme,
   onOpenSearch,
-  onOpenPromo,
   onNavigate,
 }: {
   collapsed: boolean;
@@ -166,7 +163,6 @@ function DrawerContent({
   resolvedTheme: 'light' | 'dark';
   onToggleTheme: () => void;
   onOpenSearch: () => void;
-  onOpenPromo: () => void;
   onNavigate: (id: ScreenId) => void;
 }) {
   return (
@@ -213,21 +209,6 @@ function DrawerContent({
                 {resolvedTheme === 'dark' ? 'Light View' : 'Dark View'}
               </span>
             )}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenPromo}
-          title="Watch & Download 4K Promo Video (30s MP4)"
-          aria-label="Watch and download 4K promo video"
-          className={`glass-control flex min-h-[42px] w-full items-center rounded-xl text-xs font-medium text-slate-700 transition dark:text-slate-200 ${
-            collapsed ? 'justify-center px-0' : 'justify-between px-3'
-          }`}
-        >
-          <span className="flex items-center gap-2.5">
-            <Film className="h-4 w-4 shrink-0 text-emerald-600 dark:text-[#39FF88]" />
-            {!collapsed && <span className="whitespace-nowrap">4K Promo Video</span>}
           </span>
         </button>
       </div>
@@ -351,7 +332,6 @@ function CricArenaShell() {
   } = useApp();
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [promoModalOpen, setPromoModalOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('cric-arena-sidebar-collapsed') === 'true';
@@ -495,7 +475,6 @@ function CricArenaShell() {
             resolvedTheme={resolvedTheme}
             onToggleTheme={toggleTheme}
             onOpenSearch={() => setSpotlightOpen(true)}
-            onOpenPromo={() => setPromoModalOpen(true)}
             onNavigate={(id) => navigate(id)}
           />
         </aside>
@@ -582,10 +561,6 @@ function CricArenaShell() {
                   setMobileDrawerOpen(false);
                   setSpotlightOpen(true);
                 }}
-                onOpenPromo={() => {
-                  setMobileDrawerOpen(false);
-                  setPromoModalOpen(true);
-                }}
                 onNavigate={(id) => {
                   setMobileDrawerOpen(false);
                   navigate(id);
@@ -596,115 +571,9 @@ function CricArenaShell() {
         </div>
       )}
 
-      {promoModalOpen && <PromoVideoModal onClose={() => setPromoModalOpen(false)} />}
-
       <SpotlightSearch />
       <StickerToastOverlay activeSticker={activeSticker} lowEnd={settings.lowEndMode} />
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
-    </div>
-  );
-}
-
-function PromoVideoModal({ onClose }: { onClose: () => void }) {
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState('');
-
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [onClose]);
-
-  const handleDownload = async () => {
-    setDownloadError('');
-    setDownloading(true);
-    try {
-      const response = await fetch('/cric-arena-promo-4k.mp4');
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = 'cric-arena-promo-4k.mp4';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
-    } catch {
-      setDownloadError('Could not save automatically. Use the video player menu or Save Video link below.');
-    } finally {
-      setDownloading(false);
-    }
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Cric-Arena 4K Promotional Video"
-        className="glass-modal w-full max-w-4xl overflow-hidden rounded-3xl p-4 sm:p-6"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-4 flex items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
-              Cric-Arena 4K Promotional Video
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              3840 × 2160 UHD · 30 seconds · 30 fps · H.264 / AAC
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close video player"
-            className="glass-control flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <video
-          controls
-          playsInline
-          preload="metadata"
-          src="/cric-arena-promo-4k.mp4"
-          className="aspect-video w-full rounded-2xl bg-[#070E1A]"
-        />
-
-        {downloadError && (
-          <p className="mt-3 text-xs font-medium text-amber-600 dark:text-amber-400">
-            {downloadError}
-          </p>
-        )}
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <a
-            href="/cric-arena-promo-4k.mp4?download=1"
-            download="cric-arena-promo-4k.mp4"
-            className="text-xs font-semibold text-blue-600 hover:underline dark:text-[#38BDF8]"
-          >
-            Save MP4 via direct file link
-          </a>
-          <button
-            type="button"
-            onClick={handleDownload}
-            disabled={downloading}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white whitespace-nowrap transition hover:bg-blue-700 disabled:opacity-60 dark:bg-[#39FF88] dark:text-[#070E1A] dark:hover:bg-[#2ee578]"
-          >
-            <Download className="h-4 w-4 shrink-0" />
-            <span>{downloading ? 'Preparing MP4...' : 'Download 4K MP4 (16 MB)'}</span>
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
