@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   ArrowLeftRight,
   BarChart3,
   CloudRain,
+  Coins,
   Edit3,
   FileText,
+  List,
   Redo2,
   ShieldAlert,
   Sparkles,
@@ -73,6 +75,10 @@ export function LiveScoringScreen() {
   const [strikerName, setStrikerName] = useState('Opener 1');
   const [nonStrikerName, setNonStrikerName] = useState('Opener 2');
   const [bowlerName, setBowlerName] = useState('Bowler 1');
+  const [customStrikerMode, setCustomStrikerMode] = useState(false);
+  const [customNonStrikerMode, setCustomNonStrikerMode] = useState(false);
+  const [customBowlerMode, setCustomBowlerMode] = useState(false);
+  const [savingToss, setSavingToss] = useState(false);
   const [extraType, setExtraType] = useState<ExtraType>('none');
   const [extraRuns, setExtraRuns] = useState<number>(0);
   const [penaltyRuns, setPenaltyRuns] = useState<number>(0);
@@ -86,7 +92,9 @@ export function LiveScoringScreen() {
   const [wicketType, setWicketType] = useState<DismissalType>('Caught');
   const [dismissedSide, setDismissedSide] = useState<'striker' | 'nonStriker'>('striker');
   const [fielderName, setFielderName] = useState('');
+  const [customFielderMode, setCustomFielderMode] = useState(false);
   const [nextBatterName, setNextBatterName] = useState('');
+  const [customNextBatterMode, setCustomNextBatterMode] = useState(false);
 
   const [showRainModal, setShowRainModal] = useState(false);
   const [revisedTargetInput, setRevisedTargetInput] = useState(120);
@@ -109,6 +117,98 @@ export function LiveScoringScreen() {
   const activeStriker = currentComp.currentStrikerName || strikerName;
   const activeNonStriker = currentComp.currentNonStrikerName || nonStrikerName;
   const activeBowler = currentComp.currentBowlerName || bowlerName;
+
+  const battingTeamId = !match
+    ? ''
+    : inningsNo === 1 || inningsNo === 3
+    ? match.summary?.innings1TeamId || match.teamAId
+    : (match.summary?.innings1TeamId || match.teamAId) === match.teamAId
+    ? match.teamBId
+    : match.teamAId;
+
+  const bowlingTeamId = !match
+    ? ''
+    : battingTeamId === match.teamAId
+    ? match.teamBId
+    : match.teamAId;
+
+  const battingSquad = useMemo(() => {
+    if (!match) return [];
+    const xi = new Set(battingTeamId === match.teamAId ? match.playingXIA || [] : match.playingXIB || []);
+    return players
+      .filter((p) => p.teamId === battingTeamId)
+      .sort((a, b) => Number(xi.has(b.id)) - Number(xi.has(a.id)));
+  }, [match, players, battingTeamId]);
+
+  const bowlingSquad = useMemo(() => {
+    if (!match) return [];
+    const xi = new Set(bowlingTeamId === match.teamAId ? match.playingXIA || [] : match.playingXIB || []);
+    return players
+      .filter((p) => p.teamId === bowlingTeamId)
+      .sort((a, b) => Number(xi.has(b.id)) - Number(xi.has(a.id)));
+  }, [match, players, bowlingTeamId]);
+
+  const bowlerLegalBallsMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const ev of currentComp.activeEvents) {
+      if (!ev.isLegal) continue;
+      const key = (ev.bowlerName || '').trim().toLowerCase();
+      if (!key) continue;
+      map.set(key, (map.get(key) || 0) + 1);
+    }
+    return map;
+  }, [currentComp.activeEvents]);
+
+  // Keep Opener 1, Opener 2, and Bowler initialized cleanly from team rosters when switching match/innings/toss
+  useEffect(() => {
+    if (!match) return;
+    if (currentComp.activeEvents.length > 0) {
+      if (currentComp.currentStrikerName) setStrikerName(currentComp.currentStrikerName);
+      if (currentComp.currentNonStrikerName) setNonStrikerName(currentComp.currentNonStrikerName);
+      if (currentComp.currentBowlerName) setBowlerName(currentComp.currentBowlerName);
+      setCustomStrikerMode(false);
+      setCustomNonStrikerMode(false);
+      setCustomBowlerMode(false);
+      return;
+    }
+
+    const batNames = battingSquad.map((p) => p.name);
+    const bowlNames = bowlingSquad.map((p) => p.name);
+    const preferredBowler =
+      bowlingSquad.find((p) => p.role === 'Bowler' || p.role === 'All-Rounder')?.name ||
+      bowlNames[0] ||
+      'Bowler 1';
+
+    setStrikerName((prev) => {
+      if (batNames.length === 0) return prev || 'Opener 1';
+      if (batNames.includes(prev)) return prev;
+      return batNames[0];
+    });
+    setNonStrikerName((prev) => {
+      if (batNames.length === 0) return prev || 'Opener 2';
+      if (batNames.includes(prev) && prev !== batNames[0]) return prev;
+      return batNames[1] || batNames[0] || 'Opener 2';
+    });
+    setBowlerName((prev) => {
+      if (bowlNames.length === 0) return prev || 'Bowler 1';
+      if (bowlNames.includes(prev)) return prev;
+      return preferredBowler;
+    });
+    setCustomStrikerMode(false);
+    setCustomNonStrikerMode(false);
+    setCustomBowlerMode(false);
+  }, [
+    match?.id,
+    inningsNo,
+    battingTeamId,
+    bowlingTeamId,
+    currentComp.activeEvents.length,
+    currentComp.currentStrikerName,
+    currentComp.currentNonStrikerName,
+    currentComp.currentBowlerName,
+    battingSquad,
+    bowlingSquad,
+  ]);
 
   if (!match) {
     return (
@@ -138,12 +238,6 @@ export function LiveScoringScreen() {
       ? match.revisedTarget.overs
       : match.oversLimit;
 
-  const battingTeamId =
-    inningsNo === 1 || inningsNo === 3
-      ? match.summary?.innings1TeamId || match.teamAId
-      : match.summary?.innings1TeamId === match.teamAId
-      ? match.teamBId
-      : match.teamAId;
   const battingTeamShort = battingTeamId === match.teamAId ? match.teamAShort : match.teamBShort;
   const battingTeamName = battingTeamId === match.teamAId ? match.teamAName : match.teamBName;
 
@@ -166,7 +260,6 @@ export function LiveScoringScreen() {
     Boolean(match.powerplayOvers && match.powerplayOvers > 0) &&
     currentComp.legalBalls < (match.powerplayOvers || 0) * bpo;
 
-  const bowlingTeamId = battingTeamId === match.teamAId ? match.teamBId : match.teamAId;
   const bowlingTeamName = bowlingTeamId === match.teamAId ? match.teamAName : match.teamBName;
 
   const linkedTournament = tournaments.find((t) => t.id === match.tournamentId);
@@ -177,24 +270,41 @@ export function LiveScoringScreen() {
       ? match.maxOversPerBowler
       : linkedTournament?.maxOversPerBowler ?? 0;
 
-  const bowlerLegalBallsMap = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const ev of currentComp.activeEvents) {
-      if (!ev.isLegal) continue;
-      const key = (ev.bowlerName || '').trim().toLowerCase();
-      if (!key) continue;
-      map.set(key, (map.get(key) || 0) + 1);
-    }
-    return map;
-  }, [currentComp.activeEvents]);
-
   const formatOversFromBalls = (balls: number) => `${Math.floor(balls / bpo)}.${balls % bpo}`;
   const selectedBowlerKey = (bowlerName || activeBowler).trim().toLowerCase();
   const selectedBowlerBalls = bowlerLegalBallsMap.get(selectedBowlerKey) || 0;
   const isBowlerLimitReached =
     maxOversPerBowler > 0 && selectedBowlerBalls >= maxOversPerBowler * bpo;
 
-  const bowlingSquad = players.filter((p) => p.teamId === bowlingTeamId);
+  const battingOptions = Array.from(
+    new Set([
+      ...battingSquad.map((p) => p.name),
+      ...currentComp.batters.map((b) => b.name),
+    ].filter(Boolean))
+  );
+  const bowlingOptions = Array.from(
+    new Set([
+      ...bowlingSquad.map((p) => p.name),
+      ...currentComp.bowlers.map((b) => b.name),
+    ].filter(Boolean))
+  );
+  const hasAnyDeliveries =
+    inn1.activeEvents.length > 0 ||
+    inn2.activeEvents.length > 0 ||
+    super1.activeEvents.length > 0 ||
+    super2.activeEvents.length > 0;
+  const battingXISet = new Set(
+    battingTeamId === match.teamAId ? match.playingXIA || [] : match.playingXIB || []
+  );
+  const bowlingXISet = new Set(
+    bowlingTeamId === match.teamAId ? match.playingXIA || [] : match.playingXIB || []
+  );
+  const incomingBatterOptions = battingOptions.filter(
+    (name) =>
+      name !== strikerName &&
+      name !== nonStrikerName &&
+      !currentComp.batters.some((b) => b.name === name && b.isOut)
+  );
 
   const potmCandidates =
     match.officialScorecard && inn1.activeEvents.length === 0
@@ -480,9 +590,69 @@ export function LiveScoringScreen() {
 
   const handleSwapStrike = () => {
     const tmp = strikerName;
+    const tmpCustom = customStrikerMode;
     setStrikerName(nonStrikerName);
     setNonStrikerName(tmp);
+    setCustomStrikerMode(customNonStrikerMode);
+    setCustomNonStrikerMode(tmpCustom);
     showToast('Strike rotated.', 'info');
+  };
+
+  const handleUpdateToss = async (nextWinnerId: string, nextDecision: 'bat' | 'bowl') => {
+    if (!canScore || !user) {
+      showToast('Sign in as the match owner or scorer to update toss.', 'error');
+      return;
+    }
+    if (match.status === 'completed') {
+      showToast('Cannot update toss after the match is completed.', 'error');
+      return;
+    }
+    if (!isOnline) {
+      showToast('Reconnect to the internet to update toss settings.', 'error');
+      return;
+    }
+
+    setSavingToss(true);
+    try {
+      const updatePayload: Record<string, unknown> = {
+        tossWinnerId: nextWinnerId,
+        tossDecision: nextDecision,
+        updatedAt: serverTimestamp(),
+      };
+
+      if (!hasAnyDeliveries) {
+        const otherTeamId = nextWinnerId === match.teamAId ? match.teamBId : match.teamAId;
+        const newInnings1TeamId = nextDecision === 'bat' ? nextWinnerId : otherTeamId;
+        const newInnings2TeamId = newInnings1TeamId === match.teamAId ? match.teamBId : match.teamAId;
+        const newBattingShort = newInnings1TeamId === match.teamAId ? match.teamAShort : match.teamBShort;
+        const nextSummary = {
+          ...(match.summary || {}),
+          innings1TeamId: newInnings1TeamId,
+          innings2TeamId: newInnings2TeamId,
+          ...(inningsNo === 1 && newBattingShort ? { battingShort: newBattingShort } : {}),
+        };
+        updatePayload.summary = Object.fromEntries(
+          Object.entries(nextSummary).filter(([, v]) => v !== undefined)
+        );
+      }
+
+      await updateDoc(doc(db, 'matches', match.id), updatePayload);
+      const winnerLabel =
+        (nextWinnerId === match.teamAId ? match.teamAName : match.teamBName) ||
+        (nextWinnerId === match.teamAId ? match.teamAShort : match.teamBShort) ||
+        'Team';
+      const actionLabel = nextDecision === 'bat' ? 'bat' : 'field';
+      showToast(
+        hasAnyDeliveries
+          ? `${winnerLabel} won toss & elected to ${actionLabel} (active innings unchanged).`
+          : `${winnerLabel} won toss & elected to ${actionLabel} — batting team updated.`,
+        'success'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `matches/${match.id}`);
+    } finally {
+      setSavingToss(false);
+    }
   };
 
   const handleSaveRevisedTarget = async () => {
@@ -643,7 +813,12 @@ export function LiveScoringScreen() {
     }
   };
 
-  const activePlayerSuggestions = players.map((p) => p.name);
+  const tossWinnerName =
+    match.tossWinnerId === match.teamAId
+      ? match.teamAName || match.teamAShort || 'Team A'
+      : match.tossWinnerId === match.teamBId
+      ? match.teamBName || match.teamBShort || 'Team B'
+      : '';
 
   return (
     <div className="space-y-5">
@@ -862,32 +1037,242 @@ export function LiveScoringScreen() {
 
       {/* Main Two-Column Scoring Area */}
       <div className="grid gap-5 lg:grid-cols-12">
-        {/* Left: Batters/Bowler + Thumb-Zone Keypad */}
+        {/* Left: Toss Strip + Batters/Bowler Dropdowns + Thumb-Zone Keypad */}
         <div className="space-y-4 lg:col-span-7">
+          {/* Compact Inline Toss & Bat / Field Strip */}
+          <div className="glass-panel rounded-[22px] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <Coins className="h-4 w-4 text-amber-500 shrink-0" />
+                <span>Toss &amp; Decision</span>
+                {tossWinnerName && match.tossDecision && (
+                  <span className="font-normal text-slate-500 dark:text-slate-400">
+                    · {tossWinnerName} elected to {match.tossDecision === 'bat' ? 'bat' : 'field'}
+                  </span>
+                )}
+              </div>
+              {hasAnyDeliveries && (
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Play underway — toss updates record only
+                </span>
+              )}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Toss Won By:
+                </span>
+                <div className="glass-segmented inline-flex rounded-xl p-1">
+                  {[
+                    {
+                      id: match.teamAId,
+                      label: match.teamAShort || match.teamAName || 'Team A',
+                      full: match.teamAName || match.teamAShort || 'Team A',
+                    },
+                    {
+                      id: match.teamBId,
+                      label: match.teamBShort || match.teamBName || 'Team B',
+                      full: match.teamBName || match.teamBShort || 'Team B',
+                    },
+                  ].map((tm) => {
+                    const selected = match.tossWinnerId === tm.id;
+                    return (
+                      <button
+                        key={tm.id}
+                        type="button"
+                        disabled={!canScore || match.status === 'completed' || savingToss}
+                        onClick={() =>
+                          handleUpdateToss(tm.id, (match.tossDecision as 'bat' | 'bowl') || 'bat')
+                        }
+                        title={tm.full}
+                        className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                          selected
+                            ? 'bg-blue-600 text-white shadow-sm dark:bg-[#39FF88] dark:text-[#070E1A]'
+                            : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                        }`}
+                      >
+                        {tm.full}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Selected:
+                </span>
+                <div className="glass-segmented inline-flex rounded-xl p-1">
+                  {(
+                    [
+                      { id: 'bat', label: 'Bat' },
+                      { id: 'bowl', label: 'Field' },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = match.tossDecision === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={!canScore || match.status === 'completed' || savingToss}
+                        onClick={() =>
+                          handleUpdateToss(match.tossWinnerId || match.teamAId, opt.id)
+                        }
+                        className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                          selected
+                            ? 'bg-emerald-600 text-white shadow-sm dark:bg-[#38BDF8] dark:text-[#070E1A]'
+                            : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div className="glass-panel rounded-[22px] p-4">
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block text-xs font-medium text-slate-500">
-                Striker *
-                <input
-                  list="player-names-list"
-                  value={strikerName}
-                  onChange={(e) => setStrikerName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm font-semibold text-slate-900 dark:border-white/15 dark:text-white"
-                />
-              </label>
-              <label className="block text-xs font-medium text-slate-500">
-                Non-Striker
-                <input
-                  list="player-names-list"
-                  value={nonStrikerName}
-                  onChange={(e) => setNonStrikerName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm text-slate-900 dark:border-white/15 dark:text-white"
-                />
-              </label>
-              <label className="block text-xs font-medium text-slate-500">
-                <span className="flex items-center justify-between gap-2">
+              {/* Opener 1 / Striker Dropdown */}
+              <div className="text-xs font-medium text-slate-500">
+                <div className="flex items-center justify-between gap-2">
+                  <span>Opener 1 / Striker *</span>
+                  <span className="truncate text-[10px] font-semibold text-blue-600 dark:text-[#39FF88]">
+                    {battingTeamShort || battingTeamName}
+                  </span>
+                </div>
+                {!customStrikerMode && battingOptions.length > 0 ? (
+                  <select
+                    value={battingOptions.includes(strikerName) ? strikerName : '__custom__'}
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') {
+                        setCustomStrikerMode(true);
+                        if (strikerName === 'Opener 1') setStrikerName('');
+                      } else {
+                        setStrikerName(e.target.value);
+                      }
+                    }}
+                    className="glass-input mt-1 w-full rounded-lg px-2.5 py-2 text-sm font-semibold text-slate-900 outline-none dark:text-white"
+                  >
+                    {!battingOptions.includes(strikerName) && strikerName && (
+                      <option value={strikerName}>{strikerName}</option>
+                    )}
+                    {battingOptions.map((name) => {
+                      const sq = battingSquad.find((p) => p.name === name);
+                      const isXI = sq ? battingXISet.has(sq.id) : false;
+                      const isOther = name === nonStrikerName;
+                      return (
+                        <option key={name} value={name} disabled={isOther}>
+                          {name}
+                          {isXI ? ' (XI)' : ''}
+                          {isOther ? ' — Non-Striker' : ''}
+                        </option>
+                      );
+                    })}
+                    <option value="__custom__">+ Custom player...</option>
+                  </select>
+                ) : (
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={strikerName}
+                      onChange={(e) => setStrikerName(e.target.value)}
+                      placeholder="Striker name"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-transparent px-2.5 py-2 text-sm font-semibold text-slate-900 dark:border-white/15 dark:text-white"
+                    />
+                    {battingOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomStrikerMode(false);
+                          if (!battingOptions.includes(strikerName)) {
+                            setStrikerName(battingOptions.find((n) => n !== nonStrikerName) || battingOptions[0]);
+                          }
+                        }}
+                        title="Choose from squad list"
+                        className="glass-control shrink-0 rounded-lg p-2 text-slate-600 dark:text-slate-300"
+                      >
+                        <List className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Opener 2 / Non-Striker Dropdown */}
+              <div className="text-xs font-medium text-slate-500">
+                <div className="flex items-center justify-between gap-2">
+                  <span>Opener 2 / Non-Striker</span>
+                  <span className="truncate text-[10px] font-semibold text-blue-600 dark:text-[#39FF88]">
+                    {battingTeamShort || battingTeamName}
+                  </span>
+                </div>
+                {!customNonStrikerMode && battingOptions.length > 0 ? (
+                  <select
+                    value={battingOptions.includes(nonStrikerName) ? nonStrikerName : '__custom__'}
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') {
+                        setCustomNonStrikerMode(true);
+                        if (nonStrikerName === 'Opener 2') setNonStrikerName('');
+                      } else {
+                        setNonStrikerName(e.target.value);
+                      }
+                    }}
+                    className="glass-input mt-1 w-full rounded-lg px-2.5 py-2 text-sm text-slate-900 outline-none dark:text-white"
+                  >
+                    {!battingOptions.includes(nonStrikerName) && nonStrikerName && (
+                      <option value={nonStrikerName}>{nonStrikerName}</option>
+                    )}
+                    {battingOptions.map((name) => {
+                      const sq = battingSquad.find((p) => p.name === name);
+                      const isXI = sq ? battingXISet.has(sq.id) : false;
+                      const isOther = name === strikerName;
+                      return (
+                        <option key={name} value={name} disabled={isOther}>
+                          {name}
+                          {isXI ? ' (XI)' : ''}
+                          {isOther ? ' — Striker' : ''}
+                        </option>
+                      );
+                    })}
+                    <option value="__custom__">+ Custom player...</option>
+                  </select>
+                ) : (
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={nonStrikerName}
+                      onChange={(e) => setNonStrikerName(e.target.value)}
+                      placeholder="Non-striker name"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-transparent px-2.5 py-2 text-sm text-slate-900 dark:border-white/15 dark:text-white"
+                    />
+                    {battingOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomNonStrikerMode(false);
+                          if (!battingOptions.includes(nonStrikerName)) {
+                            setNonStrikerName(battingOptions.find((n) => n !== strikerName) || battingOptions[0]);
+                          }
+                        }}
+                        title="Choose from squad list"
+                        className="glass-control shrink-0 rounded-lg p-2 text-slate-600 dark:text-slate-300"
+                      >
+                        <List className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Bowler Dropdown */}
+              <div className="text-xs font-medium text-slate-500">
+                <div className="flex items-center justify-between gap-2">
                   <span>Bowler</span>
-                  {maxOversPerBowler > 0 && (
+                  {maxOversPerBowler > 0 ? (
                     <span
                       className={`font-mono text-[11px] font-bold tabular-nums ${
                         isBowlerLimitReached ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-[#39FF88]'
@@ -895,25 +1280,89 @@ export function LiveScoringScreen() {
                     >
                       {formatOversFromBalls(selectedBowlerBalls)} / {maxOversPerBowler} ov
                     </span>
+                  ) : (
+                    <span className="truncate text-[10px] font-semibold text-slate-500">
+                      {bowlingTeamName}
+                    </span>
                   )}
-                </span>
-                <input
-                  list="player-names-list"
-                  value={bowlerName}
-                  onChange={(e) => setBowlerName(e.target.value)}
-                  className={`mt-1 w-full rounded-lg border bg-transparent px-3 py-2 text-sm text-slate-900 dark:text-white ${
-                    isBowlerLimitReached
-                      ? 'border-rose-500 ring-1 ring-rose-500/40'
-                      : 'border-slate-200 dark:border-white/15'
-                  }`}
-                />
-              </label>
+                </div>
+                {!customBowlerMode && bowlingOptions.length > 0 ? (
+                  <select
+                    value={bowlingOptions.includes(bowlerName) ? bowlerName : '__custom__'}
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') {
+                        setCustomBowlerMode(true);
+                        if (bowlerName === 'Bowler 1') setBowlerName('');
+                      } else {
+                        setBowlerName(e.target.value);
+                      }
+                    }}
+                    className={`glass-input mt-1 w-full rounded-lg px-2.5 py-2 text-sm text-slate-900 outline-none dark:text-white ${
+                      isBowlerLimitReached ? 'border-rose-500 ring-1 ring-rose-500/40' : ''
+                    }`}
+                  >
+                    {!bowlingOptions.includes(bowlerName) && bowlerName && (
+                      <option value={bowlerName}>{bowlerName}</option>
+                    )}
+                    {bowlingOptions.map((name) => {
+                      const sq = bowlingSquad.find((p) => p.name === name);
+                      const isXI = sq ? bowlingXISet.has(sq.id) : false;
+                      const balls = bowlerLegalBallsMap.get(name.trim().toLowerCase()) || 0;
+                      const maxed = maxOversPerBowler > 0 && balls >= maxOversPerBowler * bpo;
+                      const ovSuffix =
+                        maxOversPerBowler > 0
+                          ? ` (${formatOversFromBalls(balls)}/${maxOversPerBowler} ov)`
+                          : balls > 0
+                          ? ` (${formatOversFromBalls(balls)} ov)`
+                          : '';
+                      return (
+                        <option key={name} value={name} disabled={maxed}>
+                          {name}
+                          {isXI ? ' (XI)' : ''}
+                          {ovSuffix}
+                          {maxed ? ' — Maxed' : ''}
+                        </option>
+                      );
+                    })}
+                    <option value="__custom__">+ Custom player...</option>
+                  </select>
+                ) : (
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={bowlerName}
+                      onChange={(e) => setBowlerName(e.target.value)}
+                      placeholder="Bowler name"
+                      className={`min-w-0 flex-1 rounded-lg border bg-transparent px-2.5 py-2 text-sm text-slate-900 dark:text-white ${
+                        isBowlerLimitReached
+                          ? 'border-rose-500 ring-1 ring-rose-500/40'
+                          : 'border-slate-200 dark:border-white/15'
+                      }`}
+                    />
+                    {bowlingOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomBowlerMode(false);
+                          if (!bowlingOptions.includes(bowlerName)) {
+                            const available = bowlingOptions.find((n) => {
+                              const balls = bowlerLegalBallsMap.get(n.trim().toLowerCase()) || 0;
+                              return !(maxOversPerBowler > 0 && balls >= maxOversPerBowler * bpo);
+                            });
+                            setBowlerName(available || bowlingOptions[0]);
+                          }
+                        }}
+                        title="Choose from squad list"
+                        className="glass-control shrink-0 rounded-lg p-2 text-slate-600 dark:text-slate-300"
+                      >
+                        <List className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
-            <datalist id="player-names-list">
-              {activePlayerSuggestions.map((n) => (
-                <option key={n} value={n} />
-              ))}
-            </datalist>
+
             {bowlingSquad.length > 0 && (
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-medium text-slate-500 mr-1">Bowlers:</span>
@@ -926,7 +1375,10 @@ export function LiveScoringScreen() {
                       key={p.id}
                       type="button"
                       disabled={maxed}
-                      onClick={() => setBowlerName(p.name)}
+                      onClick={() => {
+                        setCustomBowlerMode(false);
+                        setBowlerName(p.name);
+                      }}
                       className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
                         maxed
                           ? 'cursor-not-allowed border-rose-300/60 bg-rose-500/10 text-rose-500 line-through opacity-60 dark:border-rose-500/30'
@@ -1195,20 +1647,102 @@ export function LiveScoringScreen() {
                   Non-Striker ({activeNonStriker})
                 </button>
               </div>
-              <input
-                type="text"
-                value={fielderName}
-                onChange={(e) => setFielderName(e.target.value)}
-                placeholder="Fielder name (optional)"
-                className="w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2 text-sm dark:border-white/15"
-              />
-              <input
-                type="text"
-                value={nextBatterName}
-                onChange={(e) => setNextBatterName(e.target.value)}
-                placeholder="Incoming batter name"
-                className="w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2 text-sm dark:border-white/15"
-              />
+              {!customFielderMode && bowlingOptions.length > 0 ? (
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Fielder (optional)
+                  <select
+                    value={fielderName || ''}
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') {
+                        setCustomFielderMode(true);
+                        setFielderName('');
+                      } else {
+                        setFielderName(e.target.value);
+                      }
+                    }}
+                    className="glass-input mt-1 w-full rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  >
+                    <option value="">None / Not applicable</option>
+                    {bowlingOptions.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Custom fielder...</option>
+                  </select>
+                </label>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={fielderName}
+                    onChange={(e) => setFielderName(e.target.value)}
+                    placeholder="Fielder name (optional)"
+                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-transparent px-3 py-2 text-sm dark:border-white/15"
+                  />
+                  {bowlingOptions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomFielderMode(false);
+                        setFielderName('');
+                      }}
+                      title="Choose from squad list"
+                      className="glass-control shrink-0 rounded-xl p-2.5 text-slate-600 dark:text-slate-300"
+                    >
+                      <List className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!customNextBatterMode && incomingBatterOptions.length > 0 ? (
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Incoming Batter
+                  <select
+                    value={nextBatterName || incomingBatterOptions[0] || ''}
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') {
+                        setCustomNextBatterMode(true);
+                        setNextBatterName('');
+                      } else {
+                        setNextBatterName(e.target.value);
+                      }
+                    }}
+                    className="glass-input mt-1 w-full rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  >
+                    {incomingBatterOptions.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Custom batter...</option>
+                  </select>
+                </label>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={nextBatterName}
+                    onChange={(e) => setNextBatterName(e.target.value)}
+                    placeholder="Incoming batter name"
+                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-transparent px-3 py-2 text-sm dark:border-white/15"
+                  />
+                  {incomingBatterOptions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomNextBatterMode(false);
+                        setNextBatterName(incomingBatterOptions[0] || '');
+                      }}
+                      title="Choose from squad list"
+                      className="glass-control shrink-0 rounded-xl p-2.5 text-slate-600 dark:text-slate-300"
+                    >
+                      <List className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <div className="mt-5 flex gap-2">
               <button
@@ -1221,15 +1755,21 @@ export function LiveScoringScreen() {
               <button
                 type="button"
                 onClick={async () => {
+                  const chosenNextBatter =
+                    nextBatterName ||
+                    (!customNextBatterMode && incomingBatterOptions[0]) ||
+                    `Batter ${currentComp.wickets + 3}`;
                   await recordBall({
                     runsBat: 0,
                     wicket: wicketType,
                     dismissed: dismissedSide === 'striker' ? activeStriker : activeNonStriker,
                     fielder: fielderName,
-                    nextBat: nextBatterName || `Batter ${currentComp.wickets + 3}`,
+                    nextBat: chosenNextBatter,
                   });
                   setFielderName('');
+                  setCustomFielderMode(false);
                   setNextBatterName('');
+                  setCustomNextBatterMode(false);
                   setShowWicket(false);
                 }}
                 className="flex-1 rounded-xl bg-rose-600 py-2.5 text-sm font-bold text-white"
