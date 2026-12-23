@@ -59,8 +59,8 @@ export function LandingScreen() {
   return (
     <div className="min-h-screen text-[#0B1324] dark:text-[#F8FAFC]">
       {/* Strict macOS Frosted Glass Top Bar */}
-      <header className="glass-topbar sticky top-0 z-40">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-5 sm:px-8">
+      <header className="glass-topbar sticky top-0 z-40 w-full">
+        <div className="flex h-16 w-full items-center justify-between gap-6 px-4 sm:px-6 lg:px-10">
           <button
             type="button"
             onClick={() => navigate('landing')}
@@ -70,6 +70,13 @@ export function LandingScreen() {
           </button>
 
           <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex dark:text-slate-300">
+            <button
+              type="button"
+              onClick={() => navigate('dashboard')}
+              className="whitespace-nowrap shrink-0 transition hover:text-blue-600 dark:hover:text-[#39FF88]"
+            >
+              Dashboard
+            </button>
             <button
               type="button"
               onClick={() => navigate('live-matches')}
@@ -107,7 +114,7 @@ export function LandingScreen() {
             </button>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setSpotlightOpen(true)}
@@ -145,7 +152,7 @@ export function LandingScreen() {
           <div className="animate-ca-floodlight pointer-events-none absolute -top-24 right-[16%] h-[420px] w-44 rounded-full bg-[#39FF88]/15 blur-3xl" />
         </div>
 
-        <div className="relative mx-auto grid max-w-7xl items-stretch gap-10 px-5 py-16 sm:px-8 lg:grid-cols-12 lg:py-24">
+        <div className="relative grid w-full items-stretch gap-10 px-4 py-16 sm:px-6 lg:grid-cols-12 lg:px-10 lg:py-24">
           <div className="flex flex-col justify-center lg:col-span-7">
             <p className="text-sm font-semibold text-[#39FF88]">
               Live Cricket Scoring & Tournament Broadcast
@@ -310,7 +317,7 @@ export function LandingScreen() {
       </section>
 
       {/* Key Metrics Strip (derived from real DB counts) */}
-      <section className="mx-auto max-w-7xl px-5 pt-8 sm:px-8">
+      <section className="w-full px-4 pt-8 sm:px-6 lg:px-10">
         <div className="glass-panel grid grid-cols-2 divide-x divide-slate-900/6 overflow-hidden rounded-[22px] sm:grid-cols-4 dark:divide-white/8">
           {[
             { label: 'Active Matches', value: liveMatches.length, icon: Radio },
@@ -329,7 +336,7 @@ export function LandingScreen() {
       </section>
 
       {/* Matches Section */}
-      <section className="mx-auto max-w-7xl px-5 py-16 sm:px-8">
+      <section className="w-full px-4 py-16 sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-semibold text-blue-600 dark:text-[#38BDF8]">Match Centre</p>
@@ -378,7 +385,7 @@ export function LandingScreen() {
       </section>
 
       {/* Broadcast Features & Featured Player Split */}
-      <section className="mx-auto max-w-7xl px-5 py-8 sm:px-8">
+      <section className="w-full px-4 py-8 sm:px-6 lg:px-10">
         <div className="glass-panel grid items-stretch gap-10 rounded-[28px] p-6 sm:p-10 lg:grid-cols-12">
           <div className="overflow-hidden rounded-3xl lg:col-span-5">
             <SafeImage
@@ -469,7 +476,7 @@ export function LandingScreen() {
       </section>
 
       {/* Sticker Showcase Preview */}
-      <section className="mx-auto max-w-7xl px-5 py-16 sm:px-8">
+      <section className="w-full px-4 py-16 sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-semibold text-blue-600 dark:text-[#38BDF8]">Match Moments</p>
@@ -503,7 +510,7 @@ export function LandingScreen() {
       </section>
 
       {/* Tournament Discovery + Gear Editorial Card */}
-      <section className="mx-auto grid max-w-7xl items-stretch gap-6 px-5 pb-16 sm:px-8 lg:grid-cols-2">
+      <section className="grid w-full items-stretch gap-6 px-4 pb-16 sm:px-6 lg:grid-cols-2 lg:px-10">
         <div className="relative overflow-hidden rounded-3xl bg-[#0F1A2E] text-white">
           <SafeImage
             src={ASSETS.trophyGold}
@@ -561,8 +568,8 @@ export function LandingScreen() {
       </section>
 
       {/* Clean Glass Footer */}
-      <footer className="glass-topbar border-t border-b-0 py-10">
-        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-5 sm:flex-row sm:items-center sm:px-8">
+      <footer className="glass-topbar border-t border-b-0 pt-10 pb-24">
+        <div className="flex w-full flex-col items-start justify-between gap-6 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-10">
           <div>
             <p className="font-display text-lg font-extrabold text-slate-900 dark:text-white">Cric-Arena</p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">

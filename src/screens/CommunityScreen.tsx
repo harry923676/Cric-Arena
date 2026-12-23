@@ -127,7 +127,7 @@ export function CommunityScreen() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="w-full space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold sm:text-3xl">Community Feed</h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -135,8 +135,9 @@ export function CommunityScreen() {
         </p>
       </div>
 
-      {/* Composer */}
-      <form onSubmit={handlePublish} className="glass-panel rounded-[22px] p-5">
+      <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
+        {/* Composer */}
+        <form onSubmit={handlePublish} className="glass-panel rounded-[22px] p-5 lg:sticky lg:top-20 lg:col-span-4">
         <textarea
           rows={3}
           value={caption}
@@ -172,8 +173,8 @@ export function CommunityScreen() {
         </div>
       </form>
 
-      {/* Posts list */}
-      <div className="space-y-4">
+        {/* Posts list */}
+        <div className="space-y-4 lg:col-span-8">
         {posts.length === 0 ? (
           <div className="glass-panel rounded-[22px] p-10 text-center text-sm text-slate-600 dark:text-slate-400">
             No community posts yet. Start the conversation above!
@@ -267,6 +268,7 @@ export function CommunityScreen() {
             );
           })
         )}
+        </div>
       </div>
 
       {/* Report modal */}

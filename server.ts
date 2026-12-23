@@ -174,10 +174,19 @@ async function startServer() {
       if (!disableHmr) return null;
       if (id.replace(/\\/g, '/').includes('/vite/dist/client/client.mjs')) {
         return {
-          code: code.replace(
-            'transport.connect(createHMRHandler(handleMessage));',
-            '/* HMR WebSocket disabled (DISABLE_HMR=true) */'
-          ),
+          code: code
+            .replace(
+              'transport.connect(createHMRHandler(handleMessage));',
+              '/* HMR WebSocket disabled (DISABLE_HMR=true) */'
+            )
+            .replace(
+              'else throw new SendBeforeConnectError("send was called before connect");',
+              'else return;'
+            )
+            .replace(
+              'else throw new SendBeforeConnectError("invoke was called before connect");',
+              'else return;'
+            ),
           map: null,
         };
       }

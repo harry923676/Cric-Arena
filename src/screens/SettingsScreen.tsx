@@ -24,7 +24,7 @@ export function SettingsScreen() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="w-full space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold sm:text-3xl">Settings</h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -32,8 +32,10 @@ export function SettingsScreen() {
         </p>
       </div>
 
-      {/* Theme Mode */}
-      <div className="glass-panel rounded-[22px] p-6">
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+        <div className="space-y-6">
+          {/* Theme Mode */}
+          <div className="glass-panel rounded-[22px] p-6">
         <h2 className="font-display text-base font-bold">Appearance</h2>
         <p className="mt-1 text-xs text-slate-500">
           Default follows your operating system automatically.
@@ -112,9 +114,11 @@ export function SettingsScreen() {
           />
         </div>
       </div>
+        </div>
 
-      {/* Data Visibility */}
-      <div className="flex items-center justify-between gap-4 glass-panel rounded-[22px] p-6">
+        <div className="space-y-6">
+          {/* Data Visibility */}
+          <div className="flex items-center justify-between gap-4 glass-panel rounded-[22px] p-6">
         <div>
           <h2 className="font-display text-base font-bold">Hide Sample Showcase Data</h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -173,6 +177,8 @@ export function SettingsScreen() {
           </button>
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 }
