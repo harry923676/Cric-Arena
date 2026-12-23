@@ -710,7 +710,7 @@ export function hasPendingDcplScorecardSync(
  * Atomic one-click sync for already-imported DCPL-2026 accounts:
  * updates tournament & team city to Hyderabad (Telangana), renames all 90
  * players with official CricHeroes names + batting hands + WK flags + exact
- * ICC career stats, and writes all 9 completed official PDF scorecards.
+ * Cric-Arena career stats, and writes all 9 completed official PDF scorecards.
  */
 export async function syncDcpl2026CompletedScorecards(): Promise<{ updated: boolean; message: string }> {
   const user = auth.currentUser;
@@ -738,7 +738,7 @@ export async function syncDcpl2026CompletedScorecards(): Promise<{ updated: bool
       });
     }
 
-    // 3. All 90 player profiles — names, batting hands, WK flags, exact ICC career totals
+    // 3. All 90 player profiles — names, batting hands, WK flags, exact Cric-Arena career totals
     for (const prof of DCPL_PLAYER_UPDATES) {
       const c = careerMap.get(prof.id);
       batch.update(doc(db, 'players', prof.id), {
@@ -797,7 +797,7 @@ export async function syncDcpl2026CompletedScorecards(): Promise<{ updated: bool
     await batch.commit();
     return {
       updated: true,
-      message: 'Synced 9 completed scorecards, updated 90 player names & live ICC standings!',
+      message: 'Synced 9 completed scorecards, updated 90 player names & live Cric-Arena standings!',
     };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unable to sync DCPL-2026 scorecards.';

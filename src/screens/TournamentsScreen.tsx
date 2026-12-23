@@ -177,7 +177,7 @@ export function TournamentsScreen() {
                 Sync 9 Completed Scorecards &amp; Official Player Names
               </p>
               <p className="mt-0.5 text-xs text-slate-700 dark:text-slate-300">
-                Loads official match results for 13, 19 &amp; 20 Dec (m04–m12), updates all 90 player names &amp; stats, sets city to Hyderabad (Telangana), and refreshes strict ICC Points Table.
+                Loads official match results for 13, 19 &amp; 20 Dec (m04–m12), updates all 90 player names &amp; stats, sets city to Hyderabad (Telangana), and refreshes strict Cric-Arena Points Table.
               </p>
             </div>
           </div>

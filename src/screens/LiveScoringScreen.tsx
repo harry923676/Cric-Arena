@@ -2123,7 +2123,7 @@ export function LiveScoringScreen() {
             <h3 className="font-display text-lg font-bold">Record Dismissal</h3>
             {currentComp.isNextBallFreeHit && (
               <p className="mt-1 text-xs font-semibold text-amber-600 dark:text-amber-300">
-                Free Hit active (ICC Law 21.19): only Run Out, Obstructing the Field, or Retired Hurt permitted.
+                Free Hit active (Cric-Arena Law 21.19): only Run Out, Obstructing the Field, or Retired Hurt permitted.
               </p>
             )}
             <div className="mt-4 space-y-3">

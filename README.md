@@ -10,8 +10,8 @@ Live cricket scoring, official match scorecards, broadcast analytics, tournament
 
 ## Features
 
-- **Live Ball-by-Ball Scoring & ICC Engine** — Full scoring rules for extras, wickets, strike rotation, overs, run rates, and automatic career stats updates.
-- **Official Scorecard Archives** — Displays complete PDF-sourced batting, bowling, extras, fall of wickets, toss, scorer, and Player of the Match breakdowns alongside exact ICC career leaderboards and Net Run Rate (NRR) standings.
+- **Live Ball-by-Ball Scoring & Cric-Arena Engine** — Full scoring rules for extras, wickets, strike rotation, overs, run rates, and automatic career stats updates.
+- **Official Scorecard Archives** — Displays complete PDF-sourced batting, bowling, extras, fall of wickets, toss, scorer, and Player of the Match breakdowns alongside exact Cric-Arena career leaderboards and Net Run Rate (NRR) standings.
 - **Broadcast Match Analytics** — Worm, Manhattan, run-rate, boundary, and dot-ball breakdowns (with clear fallback summaries for archived PDF scorecards).
 - **Tournament & Team Management** — Fixtures, venue & duty schedules, points tables, and team rosters featuring **DCPL-2026 Season-4** (6 teams, 90 players, 15-over format at KV Ground, Hyderabad).
 - **Global Spotlight Search (`Cmd+K` / `Ctrl+K`)** — Jump instantly to players, teams, matches, or tournaments.

@@ -344,7 +344,7 @@ export function MatchScorecardScreen() {
 
             <div className="glass-panel overflow-hidden rounded-[22px]">
               <div className="flex items-center justify-between border-b border-slate-900/6 px-5 py-3.5 dark:border-white/8">
-                <h2 className="font-display text-sm font-bold">Bowling Figures (ICC Rules)</h2>
+                <h2 className="font-display text-sm font-bold">Bowling Figures (Cric-Arena Rules)</h2>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">Byes/leg-byes do not break maidens</span>
               </div>
               <div className="overflow-x-auto">

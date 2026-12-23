@@ -30,7 +30,7 @@ export function PointsTableScreen() {
         <div>
           <h1 className="font-display text-2xl font-bold sm:text-3xl">Points Table &amp; NRR</h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Strict ICC order: Points · Wins · Head-to-Head · Net Run Rate · Bowling Strike Rate.
+            Strict Cric-Arena order: Points · Wins · Head-to-Head · Net Run Rate · Bowling Strike Rate.
           </p>
         </div>
 
@@ -68,7 +68,7 @@ export function PointsTableScreen() {
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={11} className="px-5 py-10 text-center text-sm text-slate-500">
-                    No teams registered yet. Create teams and complete a match to populate ICC standings.
+                    No teams registered yet. Create teams and complete a match to populate Cric-Arena standings.
                   </td>
                 </tr>
               ) : (
@@ -125,7 +125,7 @@ export function PointsTableScreen() {
           </table>
         </div>
         <div className="border-t border-slate-900/6 px-5 py-3 text-xs text-slate-600 dark:border-white/8 dark:text-slate-400">
-          ICC Rules applied: Win = 2 pts · Tie / No Result = 1 pt · All-out innings use full allotted or DLS-revised overs quota · Abandoned matches and Super Overs are excluded from NRR.
+          Cric-Arena Rules applied: Win = 2 pts · Tie / No Result = 1 pt · All-out innings use full allotted or DLS-revised overs quota · Abandoned matches and Super Overs are excluded from NRR.
         </div>
       </div>
     </div>

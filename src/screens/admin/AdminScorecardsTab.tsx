@@ -222,7 +222,7 @@ export function AdminScorecardsTab() {
                 );
               })}
             </div>
-            <p className="text-xs text-slate-500">Totals update ICC Points Table &amp; NRR automatically on save.</p>
+            <p className="text-xs text-slate-500">Totals update Cric-Arena Points Table &amp; NRR automatically on save.</p>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">

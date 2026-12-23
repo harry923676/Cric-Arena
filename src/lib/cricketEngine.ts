@@ -40,7 +40,7 @@ export function isDismissalCreditedToBowler(wicketType?: string): boolean {
 }
 
 /**
- * ICC Law 21.19: On a Free Hit delivery, a batter can only be dismissed by
+ * Cric-Arena Law 21.19: On a Free Hit delivery, a batter can only be dismissed by
  * Run Out, Obstructing the Field, or Hit the Ball Twice.
  */
 export function isDismissalAllowedOnFreeHit(wicketType?: string): boolean {
@@ -315,13 +315,13 @@ export function computeInningsState(
     overRec.runs += ballTotal;
 
     if (ev.extraType === 'wide') {
-      // ICC rule: Wide is charged to bowler, never counts as batter ball faced, never clears Free Hit
+      // Cric-Arena rule: Wide is charged to bowler, never counts as batter ball faced, never clears Free Hit
       wides += extRuns;
       bowler.wides += extRuns;
       bowler.runs += extRuns;
       overRec.bowlerRuns += extRuns;
     } else if (ev.extraType === 'noball') {
-      // ICC rule: No-ball + bat runs charged to bowler, batter faces the ball, triggers Free Hit carryover
+      // Cric-Arena rule: No-ball + bat runs charged to bowler, batter faces the ball, triggers Free Hit carryover
       noBalls += extRuns;
       bowler.noBalls += 1;
       bowler.runs += batRuns + extRuns;
@@ -338,17 +338,17 @@ export function computeInningsState(
       }
       isNextBallFreeHit = true;
     } else if (ev.extraType === 'bye') {
-      // ICC rule: Byes do NOT charge bowler and do NOT break a maiden over
+      // Cric-Arena rule: Byes do NOT charge bowler and do NOT break a maiden over
       byes += extRuns;
       striker.balls += 1;
       if (extRuns === 0 && batRuns === 0) bowler.dots += 1;
     } else if (ev.extraType === 'legbye') {
-      // ICC rule: Leg-byes do NOT charge bowler and do NOT break a maiden over
+      // Cric-Arena rule: Leg-byes do NOT charge bowler and do NOT break a maiden over
       legByes += extRuns;
       striker.balls += 1;
       if (extRuns === 0 && batRuns === 0) bowler.dots += 1;
     } else if (ev.extraType === 'penalty') {
-      // ICC rule: Penalty runs do NOT charge bowler and do NOT break a maiden over
+      // Cric-Arena rule: Penalty runs do NOT charge bowler and do NOT break a maiden over
       penalties += penRuns || extRuns;
     } else {
       striker.runs += batRuns;
@@ -544,7 +544,7 @@ export function computeInningsState(
     bowlingStrikeRate: bw.wickets > 0 ? Number((bw.balls / bw.wickets).toFixed(1)) : null,
   }));
 
-  // Strict ICC maiden rule: complete legal over AND zero bowler-charged runs (byes/leg-byes/penalties do NOT break maiden)
+  // Strict Cric-Arena maiden rule: complete legal over AND zero bowler-charged runs (byes/leg-byes/penalties do NOT break maiden)
   const overs: OverSummary[] = Array.from(overMap.values())
     .sort((a, b) => a.overNumber - b.overNumber)
     .map((ov) => {
@@ -713,7 +713,7 @@ export function estimateWinProbability(params: {
 }
 
 /**
- * Strict ICC Tournament Standings & 5-Step Tie-Breaker Hierarchy:
+ * Strict Cric-Arena Tournament Standings & 5-Step Tie-Breaker Hierarchy:
  * 1) Points (Win = 2, Tie/No-Result = 1, Loss = 0)
  * 2) Most Wins
  * 3) Head-to-Head Wins among tied teams
@@ -802,11 +802,11 @@ export function computePointsTable(teams: TeamDoc[], matches: MatchDoc[]): Point
       const i1AllOut = Boolean(s.innings1AllOut || (s.innings1Wickets || 0) >= 10);
       const i2AllOut = Boolean(s.innings2AllOut || (s.innings2Wickets || 0) >= 10);
 
-      // ICC NRR: all-out team uses FULL allotted (or DLS-revised) overs quota
+      // Cric-Arena NRR: all-out team uses FULL allotted (or DLS-revised) overs quota
       const i1Overs = i1AllOut ? i1Quota : (s.innings1Balls || 0) / bpo;
       const i2Overs = i2AllOut ? i2Quota : (s.innings2Balls || 0) / bpo;
 
-      // DLS note: if match revised target applied to innings 2, ICC sets innings 1 effective runs to (target - 1) over revised overs
+      // DLS note: if match revised target applied to innings 2, Cric-Arena sets innings 1 effective runs to (target - 1) over revised overs
       const effectiveI1Runs =
         s.isDlsRevised && m.revisedTarget?.targetRuns ? m.revisedTarget.targetRuns - 1 : s.innings1Runs || 0;
       const effectiveI1Overs =

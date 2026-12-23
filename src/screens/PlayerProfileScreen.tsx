@@ -121,7 +121,7 @@ export function PlayerProfileScreen() {
         </div>
       </div>
 
-      {/* Strict ICC Career Stats */}
+      {/* Strict Cric-Arena Career Stats */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {[
           { label: 'Runs (Inn)', value: `${player.runs || 0} (${metrics.inningsBatted})` },
@@ -140,7 +140,7 @@ export function PlayerProfileScreen() {
 
       <div className="glass-panel rounded-[22px] p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-display text-base font-bold">Compare Players (ICC Metrics)</h2>
+          <h2 className="font-display text-base font-bold">Compare Players (Cric-Arena Metrics)</h2>
           <select
             value={compareId}
             onChange={(e) => setCompareId(e.target.value)}

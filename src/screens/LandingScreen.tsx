@@ -396,12 +396,12 @@ export function LandingScreen() {
           </div>
 
           <div className="flex flex-col justify-center lg:col-span-7">
-            <p className="text-xs font-semibold text-emerald-600 dark:text-[#39FF88]">ICC Leaderboards &amp; Highlights</p>
+            <p className="text-xs font-semibold text-emerald-600 dark:text-[#39FF88]">Cric-Arena Leaderboards &amp; Highlights</p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-balance">
               Built for scorers, captains, and fans.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Every delivery powers live batting and bowling cards, partnership tracking, worm and Manhattan graphs, interactive wagon wheels, pitch maps, and strict ICC NRR tables automatically.
+              Every delivery powers live batting and bowling cards, partnership tracking, worm and Manhattan graphs, interactive wagon wheels, pitch maps, and strict Cric-Arena NRR tables automatically.
             </p>
 
             <div className="mt-8 grid gap-6 sm:grid-cols-2">
@@ -524,7 +524,7 @@ export function LandingScreen() {
               {tournaments[0]?.name || 'Launch your own league'}
             </h3>
             <p className="mt-2 text-sm text-slate-300">
-              Auto-generate round-robin or knockout fixtures, track ICC Net Run Rate, and export winner certificates.
+              Auto-generate round-robin or knockout fixtures, track Cric-Arena Net Run Rate, and export winner certificates.
             </p>
             <button
               type="button"

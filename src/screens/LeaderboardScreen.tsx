@@ -15,7 +15,7 @@ const TABS: Array<{ id: BoardTab; label: string }> = [
   { id: 'bowl-avg', label: 'Bowl Avg' },
   { id: 'best', label: 'Best Figures' },
   { id: 'sixes', label: 'Sixes' },
-  { id: 'mvp', label: 'ICC MVP' },
+  { id: 'mvp', label: 'Cric-Arena MVP' },
 ];
 
 export function LeaderboardScreen() {
@@ -95,7 +95,7 @@ export function LeaderboardScreen() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold sm:text-3xl">ICC Leaderboards</h1>
+          <h1 className="font-display text-2xl font-bold sm:text-3xl">Cric-Arena Leaderboards</h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             Official tie-breakers across batting, bowling, best figures, and qualified efficiency boards.
           </p>

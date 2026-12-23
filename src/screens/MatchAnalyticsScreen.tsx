@@ -103,7 +103,7 @@ export function MatchAnalyticsScreen() {
             />
           </div>
           <div>
-            <p className="text-xs font-semibold text-blue-600 dark:text-[#38BDF8]">ICC Match Analytics</p>
+            <p className="text-xs font-semibold text-blue-600 dark:text-[#38BDF8]">Cric-Arena Match Analytics</p>
             <h1 className="mt-0.5 font-display text-2xl font-bold sm:text-3xl">{match.title}</h1>
           </div>
         </div>
@@ -204,7 +204,7 @@ export function MatchAnalyticsScreen() {
         </div>
       )}
 
-      {/* ICC Key Efficiency & Phase Splits */}
+      {/* Cric-Arena Key Efficiency & Phase Splits */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <div className="glass-panel rounded-[20px] p-4">
           <p className="text-xs text-slate-500 dark:text-slate-400">Run Rate (Inn {selectedInn})</p>
@@ -235,7 +235,7 @@ export function MatchAnalyticsScreen() {
       {active.phaseSplits.length > 0 && (
         <div className="glass-panel overflow-hidden rounded-[22px]">
           <div className="border-b border-slate-900/6 px-5 py-3.5 dark:border-white/8">
-            <h2 className="font-display text-sm font-bold">ICC Phase Breakdown · Innings {selectedInn}</h2>
+            <h2 className="font-display text-sm font-bold">Cric-Arena Phase Breakdown · Innings {selectedInn}</h2>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
