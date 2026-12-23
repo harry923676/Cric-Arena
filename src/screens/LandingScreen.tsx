@@ -7,7 +7,6 @@ import {
   Moon,
   Play,
   Radio,
-  Search,
   Sun,
   Trophy,
   Zap,
@@ -31,7 +30,6 @@ export function LandingScreen() {
     resolvedTheme,
     updateSettings,
     isAdmin,
-    setSpotlightOpen,
   } = useApp();
 
   const spotlightMatch = useMemo(() => {
@@ -58,86 +56,6 @@ export function LandingScreen() {
 
   return (
     <div className="min-h-screen text-[#0B1324] dark:text-[#F8FAFC]">
-      {/* Strict macOS Frosted Glass Top Bar */}
-      <header className="glass-topbar sticky top-0 z-40 w-full">
-        <div className="flex h-16 w-full items-center justify-between gap-6 px-4 sm:px-6 lg:px-10">
-          <button
-            type="button"
-            onClick={() => navigate('landing')}
-            className="font-display text-xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 dark:text-white"
-          >
-            Cric-Arena
-          </button>
-
-          <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex dark:text-slate-300">
-            <button
-              type="button"
-              onClick={() => navigate('dashboard')}
-              className="whitespace-nowrap shrink-0 transition hover:text-blue-600 dark:hover:text-[#39FF88]"
-            >
-              Dashboard
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('live-matches')}
-              className="whitespace-nowrap shrink-0 transition hover:text-blue-600 dark:hover:text-[#39FF88]"
-            >
-              Matches
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('tournaments')}
-              className="whitespace-nowrap shrink-0 transition hover:text-blue-600 dark:hover:text-[#39FF88]"
-            >
-              Tournaments
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('leaderboard')}
-              className="whitespace-nowrap shrink-0 transition hover:text-blue-600 dark:hover:text-[#39FF88]"
-            >
-              Leaderboards
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('community')}
-              className="whitespace-nowrap shrink-0 transition hover:text-blue-600 dark:hover:text-[#39FF88]"
-            >
-              Community
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('stickers')}
-              className="whitespace-nowrap shrink-0 transition hover:text-blue-600 dark:hover:text-[#39FF88]"
-            >
-              Stickers
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSpotlightOpen(true)}
-              className="glass-control inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
-              aria-label="Search live matches and players"
-            >
-              <Search className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Search live</span>
-              <kbd className="hidden rounded border border-slate-300/70 px-1 py-0.5 font-mono text-[10px] sm:inline-block dark:border-white/15">
-                ⌘K
-              </kbd>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate(user ? 'create-match' : 'login')}
-              className="whitespace-nowrap shrink-0 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 dark:bg-[#39FF88] dark:text-[#070E1A] dark:hover:bg-[#2ee578]"
-            >
-              {user ? 'Start Scoring' : 'Sign In'}
-            </button>
-          </div>
-        </div>
-      </header>
-
       {/* Hero Stadium Section */}
       <section className="relative overflow-hidden bg-[#070E1A] text-white">
         <div className="absolute inset-0">

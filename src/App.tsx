@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Award,
   BarChart3,
   Bell,
-  ChevronDown,
   FileText,
   Home,
   LayoutDashboard,
+  LogIn,
   Menu,
   MessageSquare,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
   Plus,
   Radio,
@@ -49,28 +51,6 @@ import { StickersScreen } from './screens/StickersScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { AdminScreen } from './screens/AdminScreen';
 
-const PRIMARY_TOP_NAV: Array<{ id: ScreenId; label: string }> = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'live-matches', label: 'Matches' },
-  { id: 'scorecard', label: 'Scorecard' },
-  { id: 'tournaments', label: 'Tournaments' },
-  { id: 'leaderboard', label: 'Leaderboards' },
-  { id: 'teams', label: 'Teams' },
-];
-
-const MORE_TOP_NAV: Array<{ id: ScreenId; label: string; icon: typeof Home }> = [
-  { id: 'create-match', label: 'New Match', icon: Plus },
-  { id: 'scoring', label: 'Scoring Console', icon: Play },
-  { id: 'analytics', label: 'Match Analytics', icon: BarChart3 },
-  { id: 'points-table', label: 'Points Table', icon: Table2 },
-  { id: 'player-profile', label: 'Player Profile', icon: Award },
-  { id: 'community', label: 'Community', icon: MessageSquare },
-  { id: 'stickers', label: 'Stickers', icon: Sparkles },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'settings', label: 'Settings', icon: Settings },
-  { id: 'admin', label: 'Admin Console', icon: Shield },
-];
-
 const NAV_GROUPS: Array<{
   title: string;
   items: Array<{ id: ScreenId; label: string; icon: typeof Home }>;
@@ -78,6 +58,7 @@ const NAV_GROUPS: Array<{
   {
     title: 'Match Centre',
     items: [
+      { id: 'landing', label: 'Overview', icon: Home },
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'live-matches', label: 'Live Matches', icon: Radio },
       { id: 'create-match', label: 'New Match', icon: Plus },
@@ -108,7 +89,7 @@ const NAV_GROUPS: Array<{
     title: 'Account',
     items: [
       { id: 'settings', label: 'Settings', icon: Settings },
-      { id: 'admin', label: 'Admin', icon: Shield },
+      { id: 'admin', label: 'Admin Console', icon: Shield },
     ],
   },
 ];
@@ -163,6 +144,175 @@ function BottomTabBar({
   );
 }
 
+function DrawerContent({
+  collapsed,
+  screen,
+  isAdmin,
+  user,
+  unreadCount,
+  resolvedTheme,
+  onToggleTheme,
+  onOpenSearch,
+  onNavigate,
+}: {
+  collapsed: boolean;
+  screen: ScreenId;
+  isAdmin: boolean;
+  user: ReturnType<typeof useApp>['user'];
+  unreadCount: number;
+  resolvedTheme: 'light' | 'dark';
+  onToggleTheme: () => void;
+  onOpenSearch: () => void;
+  onNavigate: (id: ScreenId) => void;
+}) {
+  return (
+    <div className="flex h-full flex-col">
+      {/* Utilities Zone (Search & Theme Switch) */}
+      <div className={`space-y-1.5 border-b border-slate-900/8 pb-3 dark:border-white/8 ${collapsed ? 'px-2 pt-3' : 'px-3 pt-3'}`}>
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          title="Search live matches and players (⌘K)"
+          aria-label="Search live matches and players"
+          className={`glass-control flex min-h-[42px] w-full items-center rounded-xl text-xs font-medium text-slate-700 transition dark:text-slate-200 ${
+            collapsed ? 'justify-center px-0' : 'justify-between px-3'
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <Search className="h-4 w-4 shrink-0" />
+            {!collapsed && <span className="whitespace-nowrap">Search</span>}
+          </span>
+          {!collapsed && (
+            <kbd className="rounded border border-slate-300/70 px-1.5 py-0.5 font-mono text-[10px] dark:border-white/15">
+              ⌘K
+            </kbd>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          title={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          aria-label="Toggle color theme"
+          className={`glass-control flex min-h-[42px] w-full items-center rounded-xl text-xs font-medium text-slate-700 transition dark:text-slate-200 ${
+            collapsed ? 'justify-center px-0' : 'justify-between px-3'
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            {resolvedTheme === 'dark' ? (
+              <Sun className="h-4 w-4 shrink-0 text-amber-400" />
+            ) : (
+              <Moon className="h-4 w-4 shrink-0 text-slate-600" />
+            )}
+            {!collapsed && (
+              <span className="whitespace-nowrap">
+                {resolvedTheme === 'dark' ? 'Light View' : 'Dark View'}
+              </span>
+            )}
+          </span>
+        </button>
+      </div>
+
+      {/* Scrollable Grouped Navigation */}
+      <nav
+        aria-label="Left navigation drawer"
+        className={`flex-1 space-y-4 overflow-y-auto py-3 ${collapsed ? 'px-2' : 'px-3'}`}
+      >
+        {NAV_GROUPS.map((g) => (
+          <div key={g.title}>
+            {!collapsed && (
+              <p className="mb-1.5 px-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                {g.title}
+              </p>
+            )}
+            <div className="space-y-0.5">
+              {g.items
+                .filter((i) => i.id !== 'admin' || isAdmin)
+                .map((it) => {
+                  const active = screen === it.id;
+                  const showUnread = it.id === 'notifications' && unreadCount > 0;
+                  return (
+                    <button
+                      key={it.id}
+                      type="button"
+                      onClick={() => onNavigate(it.id)}
+                      title={it.label}
+                      aria-label={it.label}
+                      className={`relative flex min-h-[42px] w-full items-center rounded-xl text-xs font-medium whitespace-nowrap transition ${
+                        collapsed ? 'justify-center px-0' : 'justify-between px-2.5'
+                      } ${
+                        active
+                          ? 'bg-blue-600/12 font-semibold text-blue-700 dark:bg-[#39FF88]/14 dark:text-[#39FF88]'
+                          : 'text-slate-700 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/8 dark:hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <it.icon className="h-4 w-4 shrink-0" />
+                        {!collapsed && <span className="truncate">{it.label}</span>}
+                      </span>
+                      {showUnread && !collapsed && (
+                        <span className="font-mono text-[11px] font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                          {unreadCount}
+                        </span>
+                      )}
+                      {showUnread && collapsed && (
+                        <span className="absolute top-1.5 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[9px] font-bold text-white">
+                          {unreadCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      {/* Account / Sign In Footer */}
+      <div className={`border-t border-slate-900/8 pt-3 pb-3 dark:border-white/8 ${collapsed ? 'px-2' : 'px-3'}`}>
+        {user ? (
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            title={user.displayName || 'Account & Settings'}
+            aria-label="Account and settings"
+            className={`glass-control flex min-h-[44px] w-full items-center rounded-xl text-left text-xs font-semibold transition ${
+              collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5 py-1.5'
+            }`}
+          >
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 font-display text-xs font-bold text-white dark:bg-[#39FF88] dark:text-[#070E1A]">
+              {(user.displayName || user.email || 'U')[0].toUpperCase()}
+            </span>
+            {!collapsed && (
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-slate-900 dark:text-white">
+                  {user.displayName || 'Scorer'}
+                </span>
+                <span className="block truncate text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                  Account &amp; Settings
+                </span>
+              </span>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onNavigate('login')}
+            title="Sign In"
+            aria-label="Sign In"
+            className={`flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-xs font-bold text-white whitespace-nowrap transition hover:bg-blue-700 dark:bg-[#39FF88] dark:text-[#070E1A] dark:hover:bg-[#2ee578] ${
+              collapsed ? 'px-0' : 'px-3'
+            }`}
+          >
+            <LogIn className="h-4 w-4 shrink-0" />
+            {!collapsed && <span>Sign In</span>}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function CricArenaShell() {
   const {
     user,
@@ -181,29 +331,33 @@ function CricArenaShell() {
     setSpotlightOpen,
   } = useApp();
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cric-arena-sidebar-collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   useEffect(() => {
-    if (!moreMenuOpen) return;
-    const handlePointer = (e: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
-        setMoreMenuOpen(false);
-      }
-    };
+    try {
+      localStorage.setItem('cric-arena-sidebar-collapsed', String(sidebarCollapsed));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMoreMenuOpen(false);
+      if (e.key === 'Escape') setMobileDrawerOpen(false);
     };
-    document.addEventListener('mousedown', handlePointer);
     document.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handlePointer);
-      document.removeEventListener('keydown', handleEsc);
-    };
-  }, [moreMenuOpen]);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [mobileDrawerOpen]);
 
   const renderScreen = () => {
     switch (screen) {
@@ -248,13 +402,12 @@ function CricArenaShell() {
     }
   };
 
-  // Full-bleed standalone layouts for Landing and Login over ambient mesh
-  if (screen === 'landing' || screen === 'login') {
+  // Standalone full-bleed auth screen
+  if (screen === 'login') {
     return (
       <div className="relative min-h-screen w-full overflow-x-clip text-[#0B1324] dark:text-[#F8FAFC]">
         <div className="ca-ambient-mesh" aria-hidden="true" />
         {renderScreen()}
-        {screen === 'landing' && <BottomTabBar screen={screen} navigate={navigate} />}
         <SpotlightSearch />
         <StickerToastOverlay activeSticker={activeSticker} lowEnd={settings.lowEndMode} />
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
@@ -262,271 +415,159 @@ function CricArenaShell() {
     );
   }
 
-  const visibleMoreItems = MORE_TOP_NAV.filter((it) => it.id !== 'admin' || isAdmin);
-  const moreActive = visibleMoreItems.some((it) => it.id === screen);
+  const toggleTheme = () =>
+    updateSettings({ themePreference: resolvedTheme === 'dark' ? 'light' : 'dark' });
 
   return (
     <div className="relative flex min-h-screen w-full flex-col overflow-x-clip text-[#0B1324] dark:text-[#F8FAFC]">
       <div className="ca-ambient-mesh" aria-hidden="true" />
 
-      {/* Single Full-Width Frosted Top Bar */}
+      {/* Minimal Top Bar: Drawer Toggle + Bold Cric_arena Only */}
       <header className="glass-topbar sticky top-0 z-30 w-full">
-        <div className="flex h-14 w-full items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
-          {/* Zone 1: Brand Wordmark */}
+        <div className="flex h-14 w-full items-center gap-3 px-4 sm:px-6">
           <button
             type="button"
-            onClick={() => navigate('landing')}
-            className="font-display text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 sm:text-xl dark:text-white"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            className="glass-control hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-700 transition hover:text-slate-900 lg:inline-flex dark:text-slate-200 dark:hover:text-white"
+            aria-label={sidebarCollapsed ? 'Expand navigation drawer' : 'Collapse navigation drawer'}
+            title={sidebarCollapsed ? 'Expand menu' : 'Collapse menu'}
           >
-            Cric-Arena
+            {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
           </button>
 
-          {/* Zone 2: Primary Single-Line Desktop Menu + More Popover */}
-          <nav
-            aria-label="Top navigation"
-            className="hidden items-center gap-6 text-sm font-medium text-slate-600 lg:flex dark:text-slate-300"
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen((o) => !o)}
+            className="glass-control inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-700 transition hover:text-slate-900 lg:hidden dark:text-slate-200 dark:hover:text-white"
+            aria-label="Open navigation drawer"
+            aria-expanded={mobileDrawerOpen}
           >
-            {PRIMARY_TOP_NAV.map((item) => {
-              const active = screen === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    navigate(item.id);
-                    setMoreMenuOpen(false);
-                  }}
-                  className={`relative py-1 whitespace-nowrap shrink-0 transition ${
-                    active
-                      ? 'font-semibold text-blue-600 dark:text-[#39FF88]'
-                      : 'hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {item.label}
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute right-0 -bottom-1 left-0 h-0.5 rounded-full bg-blue-600 dark:bg-[#39FF88]"
-                    />
-                  )}
-                </button>
-              );
-            })}
+            <Menu className="h-4 w-4" />
+          </button>
 
-            <div className="relative" ref={moreMenuRef}>
-              <button
-                type="button"
-                onClick={() => setMoreMenuOpen((prev) => !prev)}
-                aria-expanded={moreMenuOpen}
-                className={`inline-flex items-center gap-1 py-1 whitespace-nowrap shrink-0 transition ${
-                  moreActive || moreMenuOpen
-                    ? 'font-semibold text-blue-600 dark:text-[#39FF88]'
-                    : 'hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>More</span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform ${moreMenuOpen ? 'rotate-180' : ''}`}
-                />
-              </button>
-
-              {moreMenuOpen && (
-                <div className="glass-modal absolute top-full left-1/2 z-50 mt-3 w-60 -translate-x-1/2 rounded-2xl p-2">
-                  {visibleMoreItems.map((it) => {
-                    const active = screen === it.id;
-                    return (
-                      <button
-                        key={it.id}
-                        type="button"
-                        onClick={() => {
-                          navigate(it.id);
-                          setMoreMenuOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium whitespace-nowrap transition ${
-                          active
-                            ? 'bg-blue-600/14 text-blue-700 dark:bg-[#39FF88]/16 dark:text-[#39FF88]'
-                            : 'text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/8'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <it.icon className="h-3.5 w-3.5 shrink-0" />
-                          <span>{it.label}</span>
-                        </span>
-                        {it.id === 'notifications' && unreadCount > 0 && (
-                          <span className="font-mono text-[10px] font-bold text-rose-500">
-                            {unreadCount}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </nav>
-
-          {/* Zone 3: Compact Utility & Account Action */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSpotlightOpen(true)}
-              className="glass-control hidden items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 text-slate-600 md:inline-flex dark:text-slate-300"
-              aria-label="Search live matches and players"
-            >
-              <Search className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Search</span>
-              <kbd className="rounded border border-slate-300/70 px-1 py-0.5 font-mono text-[10px] dark:border-white/15">
-                ⌘K
-              </kbd>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSpotlightOpen(true)}
-              className="glass-control flex h-9 w-9 items-center justify-center rounded-xl text-slate-700 md:hidden dark:text-slate-200"
-              aria-label="Search live matches and players"
-            >
-              <Search className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => updateSettings({ themePreference: resolvedTheme === 'dark' ? 'light' : 'dark' })}
-              className="glass-control flex h-9 w-9 items-center justify-center rounded-xl text-slate-700 dark:text-slate-200"
-              aria-label="Toggle color theme"
-            >
-              {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('notifications')}
-              className="glass-control relative flex h-9 w-9 items-center justify-center rounded-xl text-slate-700 dark:text-slate-200"
-              aria-label="Notifications"
-            >
-              <Bell className="h-4 w-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-bold text-white">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-            {user ? (
-              <button
-                type="button"
-                onClick={() => navigate('settings')}
-                className="glass-control hidden items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 sm:inline-flex"
-                title={user.displayName || 'Account & Settings'}
-              >
-                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 font-display text-[11px] font-bold text-white dark:bg-[#39FF88] dark:text-[#070E1A]">
-                  {(user.displayName || user.email || 'U')[0].toUpperCase()}
-                </span>
-                <span className="max-w-[96px] truncate hidden md:inline">
-                  {user.displayName || 'Scorer'}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => navigate('login')}
-                className="hidden rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 transition hover:bg-blue-700 sm:inline-flex dark:bg-[#39FF88] dark:text-[#070E1A] dark:hover:bg-[#2ee578]"
-              >
-                Sign In
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="glass-control flex h-9 w-9 items-center justify-center rounded-xl lg:hidden"
-              aria-label="Open navigation menu"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileDrawerOpen(false);
+              navigate('landing');
+            }}
+            className="font-display text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 sm:text-xl dark:text-white"
+          >
+            Cric_arena
+          </button>
         </div>
       </header>
 
-      {/* Full-Width Fluid Main Content Area with Bottom Bar Clearance */}
-      <main className="w-full flex-1 px-4 pt-4 pb-24 sm:px-6 lg:px-8">
-        {/* Global Sub-Header Back Bar (shown on all sub-screens except Landing) */}
-        <div className="mb-5 flex items-center justify-between gap-4 border-b border-slate-900/8 pb-3 dark:border-white/8">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setMoreMenuOpen(false);
-                setMobileMenuOpen(false);
-                goBack();
-              }}
-              aria-label={previousScreen ? `Back to ${SCREEN_LABELS[previousScreen]}` : 'Go back'}
-              className="glass-control inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 text-slate-700 transition hover:text-slate-900 active:scale-[0.98] dark:text-slate-200 dark:hover:text-white"
-            >
-              <ArrowLeft className="h-4 w-4 shrink-0" />
-              <span>Back</span>
-            </button>
-            <div className="flex min-w-0 items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              {previousScreen && (
-                <>
-                  <span className="hidden truncate sm:inline">{SCREEN_LABELS[previousScreen]}</span>
-                  <span className="hidden sm:inline" aria-hidden="true">·</span>
-                </>
-              )}
-              <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
-                {SCREEN_LABELS[screen]}
-              </span>
-            </div>
-          </div>
-        </div>
+      {/* Body Row: Persistent Collapsible Desktop Left Drawer + Full-Width Fluid Main Area */}
+      <div className="flex w-full flex-1">
+        <aside
+          aria-label="Sidebar navigation"
+          className={`glass-sidebar hidden shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] pb-14 transition-[width] duration-200 lg:flex lg:flex-col ${
+            sidebarCollapsed ? 'w-[72px]' : 'w-64'
+          }`}
+        >
+          <DrawerContent
+            collapsed={sidebarCollapsed}
+            screen={screen}
+            isAdmin={isAdmin}
+            user={user}
+            unreadCount={unreadCount}
+            resolvedTheme={resolvedTheme}
+            onToggleTheme={toggleTheme}
+            onOpenSearch={() => setSpotlightOpen(true)}
+            onNavigate={(id) => navigate(id)}
+          />
+        </aside>
 
-        {renderScreen()}
-      </main>
+        <main
+          className={
+            screen === 'landing'
+              ? 'w-full min-w-0 flex-1 pb-16'
+              : 'w-full min-w-0 flex-1 px-4 pt-4 pb-24 sm:px-6 lg:px-8'
+          }
+        >
+          {/* Global Sub-Header Back Bar (shown on all sub-screens except Landing) */}
+          {screen !== 'landing' && (
+            <div className="mb-5 flex items-center justify-between gap-4 border-b border-slate-900/8 pb-3 dark:border-white/8">
+              <div className="flex min-w-0 items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    goBack();
+                  }}
+                  aria-label={previousScreen ? `Back to ${SCREEN_LABELS[previousScreen]}` : 'Go back'}
+                  className="glass-control inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 text-slate-700 transition hover:text-slate-900 active:scale-[0.98] dark:text-slate-200 dark:hover:text-white"
+                >
+                  <ArrowLeft className="h-4 w-4 shrink-0" />
+                  <span>Back</span>
+                </button>
+                <div className="flex min-w-0 items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  {previousScreen && (
+                    <>
+                      <span className="hidden truncate sm:inline">{SCREEN_LABELS[previousScreen]}</span>
+                      <span className="hidden sm:inline" aria-hidden="true">·</span>
+                    </>
+                  )}
+                  <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                    {SCREEN_LABELS[screen]}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {renderScreen()}
+        </main>
+      </div>
 
       {/* Persistent Frosted Glass Bottom Navigation Tabs (Desktop & Mobile) */}
       <BottomTabBar screen={screen} navigate={navigate} />
 
-      {/* Mobile Frosted Glass Full Screen Drawer */}
-      {mobileMenuOpen && (
+      {/* Mobile & Tablet Left Slide-Over Drawer */}
+      {mobileDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-sm lg:hidden"
-          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-50 flex justify-start bg-slate-950/45 backdrop-blur-sm lg:hidden"
+          onClick={() => setMobileDrawerOpen(false)}
         >
-          <div
-            className="glass-modal flex h-full w-72 flex-col p-5"
+          <aside
+            aria-label="Mobile navigation drawer"
+            className="glass-modal flex h-full w-72 max-w-[85vw] flex-col pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-900/10 pb-4 dark:border-white/10">
-              <span className="font-display text-lg font-extrabold">All Screens</span>
+            <div className="flex h-14 items-center justify-between border-b border-slate-900/10 px-4 dark:border-white/10">
+              <span className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+                Cric_arena
+              </span>
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-lg p-1.5 hover:bg-slate-900/5 dark:hover:bg-white/10"
+                onClick={() => setMobileDrawerOpen(false)}
+                className="flex h-10 w-10 items-center justify-center rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/10"
+                aria-label="Close navigation drawer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-4 flex-1 space-y-4 overflow-y-auto">
-              {NAV_GROUPS.map((g) => (
-                <div key={g.title}>
-                  <p className="mb-1 px-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    {g.title}
-                  </p>
-                  {g.items
-                    .filter((i) => i.id !== 'admin' || isAdmin)
-                    .map((it) => (
-                      <button
-                        key={it.id}
-                        type="button"
-                        onClick={() => {
-                          navigate(it.id);
-                          setMobileMenuOpen(false);
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium hover:bg-slate-900/5 dark:hover:bg-white/8"
-                      >
-                        <it.icon className="h-4 w-4" />
-                        <span>{it.label}</span>
-                      </button>
-                    ))}
-                </div>
-              ))}
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <DrawerContent
+                collapsed={false}
+                screen={screen}
+                isAdmin={isAdmin}
+                user={user}
+                unreadCount={unreadCount}
+                resolvedTheme={resolvedTheme}
+                onToggleTheme={toggleTheme}
+                onOpenSearch={() => {
+                  setMobileDrawerOpen(false);
+                  setSpotlightOpen(true);
+                }}
+                onNavigate={(id) => {
+                  setMobileDrawerOpen(false);
+                  navigate(id);
+                }}
+              />
             </div>
-          </div>
+          </aside>
         </div>
       )}
 
