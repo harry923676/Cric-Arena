@@ -18,7 +18,41 @@ import { MatchCard } from '../components/MatchCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { STICKER_CATALOG, StickerArtwork } from '../components/CricketStickers';
 import { rankBatters, rankBowlers } from '../lib/cricketEngine';
-import { sortMatchesBySequence } from '../lib/matchSorting';
+import { getLatestCompletedMatch, sortMatchesBySequence } from '../lib/matchSorting';
+import type { MatchDoc } from '../types';
+
+function resolveBroadcastScore(
+  match: MatchDoc,
+  side: 'A' | 'B'
+): { score: string; overs?: string; isBattingNow?: boolean } {
+  const teamId = side === 'A' ? match.teamAId : match.teamBId;
+  const teamShort = side === 'A' ? match.teamAShort : match.teamBShort;
+  const s = match.summary;
+  const isBattingNow =
+    match.status === 'live' &&
+    Boolean(s?.battingShort && teamShort && s.battingShort === teamShort);
+
+  if (s?.innings1TeamId === teamId && s.innings1Score) {
+    return { score: s.innings1Score, overs: s.innings1Overs, isBattingNow };
+  }
+  if (s?.innings2TeamId === teamId && s.innings2Score) {
+    return { score: s.innings2Score, overs: s.innings2Overs, isBattingNow };
+  }
+  if (!s?.innings1TeamId && !s?.innings2TeamId) {
+    if (side === 'A' && s?.innings1Score) {
+      return { score: s.innings1Score, overs: s.innings1Overs, isBattingNow };
+    }
+    if (side === 'B' && s?.innings2Score) {
+      return { score: s.innings2Score, overs: s.innings2Overs, isBattingNow };
+    }
+  }
+  if (match.status === 'live' && s?.currentScore) {
+    if (isBattingNow || (!s.battingShort && side === 'A' && !s.innings1Score)) {
+      return { score: s.currentScore, overs: s.currentOvers, isBattingNow: true };
+    }
+  }
+  return { score: '—', overs: undefined, isBattingNow };
+}
 
 export function LandingScreen() {
   const {
@@ -32,14 +66,19 @@ export function LandingScreen() {
     isAdmin,
   } = useApp();
 
-  const spotlightMatch = useMemo(() => {
-    return (
-      matches.find((m) => m.status === 'live') ||
-      matches.find((m) => m.status === 'completed') ||
-      matches[0] ||
-      null
-    );
-  }, [matches]);
+  const liveMatches = useMemo(
+    () => sortMatchesBySequence(matches.filter((m) => m.status === 'live')),
+    [matches]
+  );
+
+  const latestCompletedMatch = useMemo(() => getLatestCompletedMatch(matches), [matches]);
+
+  const nextUpcomingMatch = useMemo(
+    () => sortMatchesBySequence(matches.filter((m) => m.status === 'upcoming'))[0] || null,
+    [matches]
+  );
+
+  const fallbackMatch = liveMatches.length === 0 ? latestCompletedMatch || nextUpcomingMatch : null;
 
   const orangeCap = useMemo(
     () => rankBatters(players, 'runs', false).slice(0, 4).map((m) => m.player),
@@ -51,7 +90,6 @@ export function LandingScreen() {
     [players]
   );
 
-  const liveMatches = sortMatchesBySequence(matches.filter((m) => m.status === 'live'));
   const recentMatches = sortMatchesBySequence(matches.filter((m) => m.status !== 'live')).slice(0, 6);
 
   return (
@@ -132,73 +170,214 @@ export function LandingScreen() {
               transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
               className="rounded-3xl border border-white/15 bg-[#0F1A2E]/85 p-6 shadow-2xl backdrop-blur-xl"
             >
-              {spotlightMatch ? (
+              {liveMatches.length > 0 ? (
                 <>
                   <div className="flex items-center justify-between text-xs text-slate-300">
                     <span className="font-semibold text-[#39FF88]">
-                      {spotlightMatch.status === 'live'
-                        ? 'Live Broadcast'
-                        : spotlightMatch.status === 'completed'
-                        ? 'Latest Result'
-                        : 'Featured Fixture'}
+                      {liveMatches.length > 1
+                        ? `Live Broadcast · ${liveMatches.length} Matches`
+                        : 'Live Broadcast'}
                     </span>
                     <span>
-                      {spotlightMatch.format} · {spotlightMatch.oversLimit} ov
+                      {liveMatches.length === 1
+                        ? `${liveMatches[0].format} · ${liveMatches[0].oversLimit} ov`
+                        : 'Active now'}
                     </span>
                   </div>
 
-                  <div className="mt-5 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-display text-lg font-bold">{spotlightMatch.teamAName}</p>
-                        <p className="text-xs text-slate-400">{spotlightMatch.teamAShort}</p>
-                      </div>
-                      <p className="font-mono text-2xl font-bold tabular-nums text-white">
-                        {spotlightMatch.summary?.innings1Score || '—'}
-                        {spotlightMatch.summary?.innings1Overs && (
-                          <span className="ml-2 text-xs font-normal text-slate-400">
-                            ({spotlightMatch.summary.innings1Overs})
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                    <div className="h-px bg-white/10" />
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-display text-lg font-bold">{spotlightMatch.teamBName}</p>
-                        <p className="text-xs text-slate-400">{spotlightMatch.teamBShort}</p>
-                      </div>
-                      <p className="font-mono text-2xl font-bold tabular-nums text-[#39FF88]">
-                        {spotlightMatch.summary?.innings2Score || '—'}
-                        {spotlightMatch.summary?.innings2Overs && (
-                          <span className="ml-2 text-xs font-normal text-slate-400">
-                            ({spotlightMatch.summary.innings2Overs})
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                  </div>
+                  <div
+                    className={
+                      liveMatches.length > 1
+                        ? 'mt-4 max-h-[430px] divide-y divide-white/10 overflow-y-auto pr-1'
+                        : 'mt-5'
+                    }
+                  >
+                    {liveMatches.map((liveMatch) => {
+                      const scoreA = resolveBroadcastScore(liveMatch, 'A');
+                      const scoreB = resolveBroadcastScore(liveMatch, 'B');
+                      const liveCrease = liveMatch.liveState?.striker
+                        ? `${liveMatch.liveState.striker}${
+                            liveMatch.liveState.nonStriker ? ` & ${liveMatch.liveState.nonStriker}` : ''
+                          }${liveMatch.liveState.bowler ? ` · b ${liveMatch.liveState.bowler}` : ''}`
+                        : '';
+                      const statusLine =
+                        liveMatch.resultText ||
+                        liveCrease ||
+                        (liveMatch.summary?.target
+                          ? `Target ${liveMatch.summary.target} · ${liveMatch.venue || 'Live Arena'}`
+                          : liveMatch.venue || 'Open match centre for live updates.');
 
-                  <p className="mt-5 text-sm font-medium text-sky-300">
-                    {spotlightMatch.resultText || spotlightMatch.venue || 'Open match centre for live updates.'}
-                  </p>
+                      return (
+                        <div
+                          key={liveMatch.id}
+                          className={liveMatches.length > 1 ? 'py-4 first:pt-0 last:pb-0' : ''}
+                        >
+                          {liveMatches.length > 1 && (
+                            <div className="mb-3 flex items-center justify-between gap-2 text-xs text-slate-400">
+                              <span className="truncate font-medium text-slate-300">
+                                {liveMatch.roundLabel || liveMatch.title}
+                              </span>
+                              <span className="shrink-0">
+                                {liveMatch.format} · {liveMatch.oversLimit} ov
+                              </span>
+                            </div>
+                          )}
 
-                  <div className="mt-5 flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => navigate('scorecard', { matchId: spotlightMatch.id })}
-                      className="flex-1 rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
-                    >
-                      Open Scorecard
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigate('analytics', { matchId: spotlightMatch.id })}
-                      className="flex-1 rounded-xl border border-white/15 bg-white/5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
-                    >
-                      Match Analytics
-                    </button>
+                          <div className="space-y-3.5">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="truncate font-display text-lg font-bold">
+                                  {liveMatch.teamAName}
+                                </p>
+                                <p className="text-xs text-slate-400">{liveMatch.teamAShort}</p>
+                              </div>
+                              <p
+                                className={`shrink-0 font-mono text-2xl font-bold tabular-nums ${
+                                  scoreA.isBattingNow ? 'text-[#39FF88]' : 'text-white'
+                                }`}
+                              >
+                                {scoreA.score}
+                                {scoreA.overs && (
+                                  <span className="ml-2 text-xs font-normal text-slate-400">
+                                    ({scoreA.overs})
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                            <div className="h-px bg-white/10" />
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="truncate font-display text-lg font-bold">
+                                  {liveMatch.teamBName}
+                                </p>
+                                <p className="text-xs text-slate-400">{liveMatch.teamBShort}</p>
+                              </div>
+                              <p
+                                className={`shrink-0 font-mono text-2xl font-bold tabular-nums ${
+                                  scoreB.isBattingNow || (!scoreA.isBattingNow && scoreB.score !== '—')
+                                    ? 'text-[#39FF88]'
+                                    : 'text-white'
+                                }`}
+                              >
+                                {scoreB.score}
+                                {scoreB.overs && (
+                                  <span className="ml-2 text-xs font-normal text-slate-400">
+                                    ({scoreB.overs})
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                          </div>
+
+                          <p className="mt-4 truncate text-sm font-medium text-sky-300">
+                            {statusLine}
+                          </p>
+
+                          <div className="mt-4 flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => navigate('scorecard', { matchId: liveMatch.id })}
+                              className={`flex-1 whitespace-nowrap rounded-xl bg-blue-600 text-sm font-semibold text-white transition hover:bg-blue-700 ${
+                                liveMatches.length > 1 ? 'py-2' : 'py-2.5'
+                              }`}
+                            >
+                              Open Scorecard
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigate('analytics', { matchId: liveMatch.id })}
+                              className={`flex-1 whitespace-nowrap rounded-xl border border-white/15 bg-white/5 text-sm font-semibold text-white transition hover:bg-white/15 ${
+                                liveMatches.length > 1 ? 'py-2' : 'py-2.5'
+                              }`}
+                            >
+                              Match Analytics
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
+                </>
+              ) : fallbackMatch ? (
+                <>
+                  {(() => {
+                    const scoreA = resolveBroadcastScore(fallbackMatch, 'A');
+                    const scoreB = resolveBroadcastScore(fallbackMatch, 'B');
+                    return (
+                      <>
+                        <div className="flex items-center justify-between text-xs text-slate-300">
+                          <span className="font-semibold text-[#39FF88]">
+                            {fallbackMatch.status === 'completed'
+                              ? 'Latest Result'
+                              : 'Featured Fixture'}
+                          </span>
+                          <span>
+                            {fallbackMatch.format} · {fallbackMatch.oversLimit} ov
+                          </span>
+                        </div>
+
+                        <div className="mt-5 space-y-4">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="truncate font-display text-lg font-bold">
+                                {fallbackMatch.teamAName}
+                              </p>
+                              <p className="text-xs text-slate-400">{fallbackMatch.teamAShort}</p>
+                            </div>
+                            <p className="shrink-0 font-mono text-2xl font-bold tabular-nums text-white">
+                              {scoreA.score}
+                              {scoreA.overs && (
+                                <span className="ml-2 text-xs font-normal text-slate-400">
+                                  ({scoreA.overs})
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                          <div className="h-px bg-white/10" />
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="truncate font-display text-lg font-bold">
+                                {fallbackMatch.teamBName}
+                              </p>
+                              <p className="text-xs text-slate-400">{fallbackMatch.teamBShort}</p>
+                            </div>
+                            <p className="shrink-0 font-mono text-2xl font-bold tabular-nums text-[#39FF88]">
+                              {scoreB.score}
+                              {scoreB.overs && (
+                                <span className="ml-2 text-xs font-normal text-slate-400">
+                                  ({scoreB.overs})
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+
+                        <p className="mt-5 text-sm font-medium text-sky-300">
+                          {fallbackMatch.resultText ||
+                            (fallbackMatch.scheduledAt
+                              ? `${fallbackMatch.scheduledAt}${fallbackMatch.venue ? ` · ${fallbackMatch.venue}` : ''}`
+                              : fallbackMatch.venue || 'Open match centre for live updates.')}
+                        </p>
+
+                        <div className="mt-5 flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => navigate('scorecard', { matchId: fallbackMatch.id })}
+                            className="flex-1 whitespace-nowrap rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+                          >
+                            Open Scorecard
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigate('analytics', { matchId: fallbackMatch.id })}
+                            className="flex-1 whitespace-nowrap rounded-xl border border-white/15 bg-white/5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
+                          >
+                            Match Analytics
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </>
               ) : (
                 <div className="py-4 text-center">

@@ -81,3 +81,56 @@ export function compareMatchesBySequence(a: MatchDoc, b: MatchDoc): number {
 export function sortMatchesBySequence(matches: MatchDoc[]): MatchDoc[] {
   return [...matches].sort(compareMatchesBySequence);
 }
+
+export function extractTimestampMillis(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof value === 'object') {
+    const maybeTs = value as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+    if (typeof maybeTs.toMillis === 'function') {
+      const ms = maybeTs.toMillis();
+      return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof maybeTs.seconds === 'number' && Number.isFinite(maybeTs.seconds)) {
+      const nanos = typeof maybeTs.nanoseconds === 'number' && Number.isFinite(maybeTs.nanoseconds)
+        ? maybeTs.nanoseconds
+        : 0;
+      return maybeTs.seconds * 1000 + Math.round(nanos / 1_000_000);
+    }
+    return null;
+  }
+  if (typeof value === 'string') {
+    return parseScheduledTimestamp(value);
+  }
+  return null;
+}
+
+export function getMatchActivityMillis(match: MatchDoc): number {
+  return (
+    extractTimestampMillis(match.updatedAt) ??
+    extractTimestampMillis(match.createdAt) ??
+    parseScheduledTimestamp(match.scheduledAt) ??
+    0
+  );
+}
+
+/**
+ * Selects the most recently finished or updated completed match.
+ * Falls back to canonical descending match sequence when timestamps tie.
+ */
+export function getLatestCompletedMatch(matches: MatchDoc[]): MatchDoc | null {
+  const completed = matches.filter((m) => m.status === 'completed');
+  if (completed.length === 0) return null;
+  return [...completed].sort((a, b) => {
+    const diff = getMatchActivityMillis(b) - getMatchActivityMillis(a);
+    if (diff !== 0) return diff;
+    return compareMatchesBySequence(a, b);
+  })[0];
+}
+
