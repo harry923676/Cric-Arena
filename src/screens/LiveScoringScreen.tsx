@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { doc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import {
   ArrowLeftRight,
   BarChart3,
@@ -33,7 +33,7 @@ import {
   rankPotmFromOfficialScorecard,
   resolveDisplayedPotm,
 } from '../lib/playerOfMatch';
-import type { BallEventDoc, DismissalType, ExtraType } from '../types';
+import type { BallEventDoc, DismissalType, ExtraType, MatchDoc } from '../types';
 
 const DISMISSALS: DismissalType[] = [
   'Bowled',
@@ -48,6 +48,42 @@ const DISMISSALS: DismissalType[] = [
   'Retired Out',
   'Retired Hurt',
 ];
+
+const SYNC_INTERVAL_MS = 2000;
+
+interface QueuedAiJob {
+  eventId: string;
+  body: Record<string, unknown>;
+}
+
+interface QueuedCompletionJob {
+  matchId: string;
+  resultText: string;
+  inn1Batters: ReturnType<typeof computeInningsState>['batters'];
+  inn2Batters: ReturnType<typeof computeInningsState>['batters'];
+  inn1Bowlers: ReturnType<typeof computeInningsState>['bowlers'];
+  inn2Bowlers: ReturnType<typeof computeInningsState>['bowlers'];
+}
+
+interface PendingScoringQueue {
+  added: Map<string, Omit<BallEventDoc, 'id' | 'createdAt'>>;
+  undone: Map<string, boolean>;
+  edited: Map<string, { runsBat: number; commentary: string }>;
+  matchPatch: Record<string, unknown> | null;
+  aiJobs: QueuedAiJob[];
+  completionJob: QueuedCompletionJob | null;
+}
+
+function createEmptyQueue(): PendingScoringQueue {
+  return {
+    added: new Map(),
+    undone: new Map(),
+    edited: new Map(),
+    matchPatch: null,
+    aiJobs: [],
+    completionJob: null,
+  };
+}
 
 export function LiveScoringScreen() {
   const {
@@ -64,12 +100,40 @@ export function LiveScoringScreen() {
     showToast,
   } = useApp();
 
-  const match = useMemo(
+  const serverMatch = useMemo(
     () => matches.find((m) => m.id === activeMatchId) || matches.find((m) => m.status === 'live') || matches[0] || null,
     [matches, activeMatchId]
   );
 
-  const { events, inn1, inn2, super1, super2 } = useMatchEvents(match);
+  const [optimisticMatchPatch, setOptimisticMatchPatch] = useState<Partial<MatchDoc> | null>(null);
+  const [pendingAddedEvents, setPendingAddedEvents] = useState<BallEventDoc[]>([]);
+  const [pendingUndoneMap, setPendingUndoneMap] = useState<Record<string, boolean>>({});
+  const [pendingEditedMap, setPendingEditedMap] = useState<Record<string, { runsBat: number; commentary: string }>>({});
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [isSyncingBatch, setIsSyncingBatch] = useState(false);
+
+  const match = useMemo(() => {
+    if (!serverMatch) return null;
+    if (!optimisticMatchPatch) return serverMatch;
+    return {
+      ...serverMatch,
+      ...optimisticMatchPatch,
+      summary: optimisticMatchPatch.summary
+        ? { ...(serverMatch.summary || {}), ...optimisticMatchPatch.summary }
+        : serverMatch.summary,
+    };
+  }, [serverMatch, optimisticMatchPatch]);
+
+  const optimisticOverlay = useMemo(
+    () => ({
+      addedEvents: pendingAddedEvents,
+      undoneOverrides: pendingUndoneMap,
+      editedEvents: pendingEditedMap,
+    }),
+    [pendingAddedEvents, pendingUndoneMap, pendingEditedMap]
+  );
+
+  const { serverEvents, events, inn1, inn2, super1, super2 } = useMatchEvents(match, optimisticOverlay);
 
   const [inningsNo, setInningsNo] = useState<number>(1);
   const [strikerName, setStrikerName] = useState('Opener 1');
@@ -111,6 +175,389 @@ export function LiveScoringScreen() {
   const [aiPendingIds, setAiPendingIds] = useState<Record<string, boolean>>({});
   const [aiErrorBanner, setAiErrorBanner] = useState<string | null>(null);
 
+  const pendingQueueRef = useRef<PendingScoringQueue>(createEmptyQueue());
+  const syncTimerRef = useRef<number | null>(null);
+  const flushingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const flushBatchRef = useRef<((targetMatchId?: string) => Promise<void>) | null>(null);
+  const lastOpenerContextRef = useRef<string>('');
+
+  const updatePendingBadge = useCallback(() => {
+    const q = pendingQueueRef.current;
+    const count =
+      q.added.size +
+      q.undone.size +
+      q.edited.size +
+      (q.completionJob ? 1 : 0);
+    setPendingSyncCount(count);
+  }, []);
+
+  const scheduleBatchFlush = useCallback(() => {
+    if (syncTimerRef.current !== null || !match?.id) return;
+    const scheduledMatchId = match.id;
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      void flushBatchRef.current?.(scheduledMatchId);
+    }, SYNC_INTERVAL_MS);
+  }, [match?.id]);
+
+  const flushBatch = useCallback(
+    async (targetMatchId?: string) => {
+      const mId = targetMatchId || match?.id;
+      if (!mId) return;
+      const q = pendingQueueRef.current;
+      const hasWork =
+        q.added.size > 0 ||
+        q.undone.size > 0 ||
+        q.edited.size > 0 ||
+        q.matchPatch !== null ||
+        q.completionJob !== null;
+      if (!hasWork || flushingRef.current) return;
+
+      flushingRef.current = true;
+      if (mountedRef.current) setIsSyncingBatch(true);
+
+      // Snapshot and clear active queue atomically before async commit
+      const addedSnapshot = new Map(q.added);
+      const undoneSnapshot = new Map(q.undone);
+      const editedSnapshot = new Map(q.edited);
+      const matchPatchSnapshot = q.matchPatch ? { ...q.matchPatch } : null;
+      const aiJobsSnapshot = [...q.aiJobs];
+      const completionSnapshot = q.completionJob;
+
+      pendingQueueRef.current = createEmptyQueue();
+      if (mountedRef.current) updatePendingBadge();
+
+      try {
+        if (!navigator.onLine) {
+          for (const [eventId, payload] of addedSnapshot.entries()) {
+            const undoneOverride = undoneSnapshot.get(eventId);
+            const editOverride = editedSnapshot.get(eventId);
+            await enqueueOfflineBallEvent({
+              eventId,
+              matchId: mId,
+              payload: {
+                ...payload,
+                ...(editOverride || {}),
+                ...(undoneOverride !== undefined ? { isUndone: undoneOverride } : {}),
+              },
+              queuedAt: Date.now(),
+            });
+          }
+          await refreshPendingSync();
+          if (mountedRef.current) {
+            showToast('Offline — queued deliveries will sync automatically when reconnected.', 'info');
+          }
+          return;
+        }
+
+        const batch = writeBatch(db);
+        const undoneNewEventIds = new Set<string>();
+
+        for (const [eventId, payload] of addedSnapshot.entries()) {
+          const undoneOverride = undoneSnapshot.get(eventId);
+          const editOverride = editedSnapshot.get(eventId);
+          if (undoneOverride !== undefined) undoneSnapshot.delete(eventId);
+          if (editOverride !== undefined) editedSnapshot.delete(eventId);
+          const finalIsUndone = undoneOverride !== undefined ? undoneOverride : payload.isUndone;
+          if (finalIsUndone) undoneNewEventIds.add(eventId);
+
+          batch.set(doc(db, 'matches', mId, 'events', eventId), {
+            ...payload,
+            ...(editOverride || {}),
+            ...(undoneOverride !== undefined ? { isUndone: undoneOverride } : {}),
+            createdAt: serverTimestamp(),
+          });
+        }
+
+        const existingUpdateIds = new Set<string>([
+          ...undoneSnapshot.keys(),
+          ...editedSnapshot.keys(),
+        ]);
+
+        for (const eventId of existingUpdateIds) {
+          const patch: Record<string, unknown> = {};
+          if (undoneSnapshot.has(eventId)) {
+            patch.isUndone = undoneSnapshot.get(eventId);
+          }
+          if (editedSnapshot.has(eventId)) {
+            const ed = editedSnapshot.get(eventId)!;
+            patch.runsBat = ed.runsBat;
+            patch.commentary = ed.commentary;
+          }
+          batch.update(doc(db, 'matches', mId, 'events', eventId), patch);
+        }
+
+        if (matchPatchSnapshot) {
+          batch.update(doc(db, 'matches', mId), {
+            ...matchPatchSnapshot,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        await batch.commit();
+
+        // Trigger queued AI commentary jobs in the background (without blocking or blinking)
+        for (const job of aiJobsSnapshot) {
+          if (undoneNewEventIds.has(job.eventId) || undoneSnapshot.get(job.eventId) === true) {
+            continue;
+          }
+          if (mountedRef.current) {
+            setAiPendingIds((prev) => ({ ...prev, [job.eventId]: true }));
+          }
+          void (async () => {
+            try {
+              const resp = await fetch('/api/ai/commentary', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(job.body),
+              });
+              const data = (await resp.json().catch(() => ({}))) as { commentary?: string; error?: string };
+              if (!resp.ok || !data.commentary) {
+                if (mountedRef.current) {
+                  setAiErrorBanner(data.error || 'AI commentary service returned an error.');
+                }
+                return;
+              }
+              if (mountedRef.current) setAiErrorBanner(null);
+              await updateDoc(doc(db, 'matches', mId, 'events', job.eventId), {
+                commentary: data.commentary.slice(0, 280),
+              });
+            } catch (aiErr) {
+              if (mountedRef.current) {
+                setAiErrorBanner(aiErr instanceof Error ? aiErr.message : 'Unable to reach AI commentary service.');
+              }
+            } finally {
+              if (mountedRef.current) {
+                setAiPendingIds((prev) => {
+                  const next = { ...prev };
+                  delete next[job.eventId];
+                  return next;
+                });
+              }
+            }
+          })();
+        }
+
+        // Handle finalized match career stats & navigation after atomic batch commit
+        if (completionSnapshot && user) {
+          const allBatters = [...completionSnapshot.inn1Batters, ...completionSnapshot.inn2Batters];
+          const allBowlers = [...completionSnapshot.inn1Bowlers, ...completionSnapshot.inn2Bowlers];
+          const touchedIds = new Set<string>();
+          for (const p of players) {
+            if (!isAdmin && p.ownerId !== user.uid) continue;
+            const pname = p.name.toLowerCase().trim();
+            const batLines = allBatters.filter((b) => b.name.toLowerCase().trim() === pname);
+            const bowlLines = allBowlers.filter((b) => b.name.toLowerCase().trim() === pname);
+            if (batLines.length === 0 && bowlLines.length === 0) continue;
+            if (touchedIds.has(p.id)) continue;
+            touchedIds.add(p.id);
+
+            const addRuns = batLines.reduce((s, b) => s + b.runs, 0);
+            const addBallsFaced = batLines.reduce((s, b) => s + b.balls, 0);
+            const addFours = batLines.reduce((s, b) => s + b.fours, 0);
+            const addSixes = batLines.reduce((s, b) => s + b.sixes, 0);
+            const addInnings = batLines.length;
+            const addNotOuts = batLines.filter((b) => !b.isOut).length;
+            const addFifties = batLines.filter((b) => b.runs >= 50 && b.runs < 100).length;
+            const addHundreds = batLines.filter((b) => b.runs >= 100).length;
+            const maxBat = batLines.reduce((m, b) => Math.max(m, b.runs), 0);
+
+            const addWkts = bowlLines.reduce((s, b) => s + b.wickets, 0);
+            const addRunsCon = bowlLines.reduce((s, b) => s + b.runs, 0);
+            const addBallsBowled = bowlLines.reduce((s, b) => s + b.balls, 0);
+
+            let bestW = p.bestBowlingWickets || 0;
+            let bestR = p.bestBowlingRuns || 0;
+            for (const bw of bowlLines) {
+              if (bw.wickets > bestW || (bw.wickets === bestW && bw.wickets > 0 && bw.runs < bestR)) {
+                bestW = bw.wickets;
+                bestR = bw.runs;
+              }
+            }
+
+            try {
+              await updateDoc(doc(db, 'players', p.id), {
+                matches: (p.matches || 0) + 1,
+                inningsBatted: (p.inningsBatted ?? p.matches ?? 0) + addInnings,
+                notOuts: (p.notOuts || 0) + addNotOuts,
+                runs: (p.runs || 0) + addRuns,
+                ballsFaced: (p.ballsFaced || 0) + addBallsFaced,
+                fours: (p.fours || 0) + addFours,
+                sixes: (p.sixes || 0) + addSixes,
+                fifties: (p.fifties || 0) + addFifties,
+                hundreds: (p.hundreds || 0) + addHundreds,
+                highestScore: Math.max(p.highestScore || 0, maxBat),
+                wickets: (p.wickets || 0) + addWkts,
+                runsConceded: (p.runsConceded || 0) + addRunsCon,
+                ballsBowled: (p.ballsBowled || 0) + addBallsBowled,
+                bestBowlingWickets: bestW,
+                bestBowlingRuns: bestR,
+              });
+            } catch (statErr) {
+              console.warn('Career stat sync skipped for player:', p.name, statErr);
+            }
+          }
+
+          if (mountedRef.current) {
+            showToast('Match completed, sealed, and career stats updated!', 'success');
+            navigate('scorecard', { matchId: completionSnapshot.matchId });
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `matches/${mId}/batch`);
+      } finally {
+        flushingRef.current = false;
+        if (mountedRef.current) {
+          setIsSyncingBatch(false);
+          const remaining = pendingQueueRef.current;
+          if (
+            remaining.added.size > 0 ||
+            remaining.undone.size > 0 ||
+            remaining.edited.size > 0 ||
+            remaining.matchPatch !== null ||
+            remaining.completionJob !== null
+          ) {
+            scheduleBatchFlush();
+          }
+        }
+      }
+    },
+    [match?.id, user, players, isAdmin, refreshPendingSync, showToast, navigate, scheduleBatchFlush, updatePendingBadge]
+  );
+
+  useEffect(() => {
+    flushBatchRef.current = flushBatch;
+  }, [flushBatch]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Flush any remaining queued events safely if switching matches or leaving the scoring screen
+  useEffect(() => {
+    const currentId = match?.id;
+    return () => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      if (currentId) {
+        void flushBatchRef.current?.(currentId);
+      }
+    };
+  }, [match?.id]);
+
+  // Reset optimistic overlays cleanly when switching matches
+  useEffect(() => {
+    setOptimisticMatchPatch(null);
+    setPendingAddedEvents([]);
+    setPendingUndoneMap({});
+    setPendingEditedMap({});
+    setPendingSyncCount(0);
+    lastOpenerContextRef.current = '';
+  }, [match?.id]);
+
+  // Prune optimistic ball events ONLY after serverEvents (2s buffered snapshot) confirms them, preventing blinks
+  useEffect(() => {
+    const serverById = new Map(serverEvents.map((e) => [e.id, e]));
+    const queued = pendingQueueRef.current;
+
+    setPendingAddedEvents((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.filter((ev) => queued.added.has(ev.id) || !serverById.has(ev.id));
+      return next.length === prev.length ? prev : next;
+    });
+
+    setPendingUndoneMap((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next = { ...prev };
+      for (const id of keys) {
+        if (queued.undone.has(id)) continue;
+        const srv = serverById.get(id);
+        if (srv && Boolean(srv.isUndone) === Boolean(prev[id])) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+
+    setPendingEditedMap((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next = { ...prev };
+      for (const id of keys) {
+        if (queued.edited.has(id)) continue;
+        const srv = serverById.get(id);
+        if (
+          srv &&
+          srv.runsBat === prev[id].runsBat &&
+          (srv.commentary || '') === prev[id].commentary
+        ) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [serverEvents]);
+
+  // Prune optimistic match fields cleanly once serverMatch catches up and no matchPatch is queued
+  useEffect(() => {
+    if (!serverMatch || !optimisticMatchPatch) return;
+    if (pendingQueueRef.current.matchPatch) return;
+    setOptimisticMatchPatch((prev) => {
+      if (!prev) return prev;
+      const next: Partial<MatchDoc> = { ...prev };
+      let changed = false;
+      if (prev.tossWinnerId !== undefined && serverMatch.tossWinnerId === prev.tossWinnerId) {
+        delete next.tossWinnerId;
+        changed = true;
+      }
+      if (prev.tossDecision !== undefined && serverMatch.tossDecision === prev.tossDecision) {
+        delete next.tossDecision;
+        changed = true;
+      }
+      if (prev.status !== undefined && serverMatch.status === prev.status) {
+        delete next.status;
+        changed = true;
+      }
+      if (
+        prev.revisedTarget !== undefined &&
+        serverMatch.revisedTarget?.targetRuns === prev.revisedTarget?.targetRuns &&
+        serverMatch.revisedTarget?.overs === prev.revisedTarget?.overs
+      ) {
+        delete next.revisedTarget;
+        changed = true;
+      }
+      if (prev.summary !== undefined) {
+        const teamMatch =
+          (prev.summary.innings1TeamId === undefined ||
+            serverMatch.summary?.innings1TeamId === prev.summary.innings1TeamId) &&
+          (prev.summary.innings2TeamId === undefined ||
+            serverMatch.summary?.innings2TeamId === prev.summary.innings2TeamId);
+        const scoreMatch =
+          (prev.summary.currentScore === undefined ||
+            serverMatch.summary?.currentScore === prev.summary.currentScore) &&
+          (prev.summary.currentOvers === undefined ||
+            serverMatch.summary?.currentOvers === prev.summary.currentOvers);
+        if (teamMatch && scoreMatch) {
+          delete next.summary;
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      return Object.keys(next).length === 0 ? null : next;
+    });
+  }, [serverMatch, optimisticMatchPatch]);
+
   const currentComp =
     inningsNo === 1 ? inn1 : inningsNo === 2 ? inn2 : inningsNo === 3 ? super1 : super2;
 
@@ -132,21 +579,27 @@ export function LiveScoringScreen() {
     ? match.teamBId
     : match.teamAId;
 
+  const playingXIAKey = (match?.playingXIA || []).join(',');
+  const playingXIBKey = (match?.playingXIB || []).join(',');
+  const teamAIdVal = match?.teamAId || '';
+
   const battingSquad = useMemo(() => {
-    if (!match) return [];
-    const xi = new Set(battingTeamId === match.teamAId ? match.playingXIA || [] : match.playingXIB || []);
+    if (!battingTeamId) return [];
+    const xiIds = (battingTeamId === teamAIdVal ? playingXIAKey : playingXIBKey).split(',').filter(Boolean);
+    const xi = new Set(xiIds);
     return players
       .filter((p) => p.teamId === battingTeamId)
       .sort((a, b) => Number(xi.has(b.id)) - Number(xi.has(a.id)));
-  }, [match, players, battingTeamId]);
+  }, [battingTeamId, teamAIdVal, playingXIAKey, playingXIBKey, players]);
 
   const bowlingSquad = useMemo(() => {
-    if (!match) return [];
-    const xi = new Set(bowlingTeamId === match.teamAId ? match.playingXIA || [] : match.playingXIB || []);
+    if (!bowlingTeamId) return [];
+    const xiIds = (bowlingTeamId === teamAIdVal ? playingXIAKey : playingXIBKey).split(',').filter(Boolean);
+    const xi = new Set(xiIds);
     return players
       .filter((p) => p.teamId === bowlingTeamId)
       .sort((a, b) => Number(xi.has(b.id)) - Number(xi.has(a.id)));
-  }, [match, players, bowlingTeamId]);
+  }, [bowlingTeamId, teamAIdVal, playingXIAKey, playingXIBKey, players]);
 
   const bowlerLegalBallsMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -159,18 +612,28 @@ export function LiveScoringScreen() {
     return map;
   }, [currentComp.activeEvents]);
 
-  // Keep Opener 1, Opener 2, and Bowler initialized cleanly from team rosters when switching match/innings/toss
+  // Keep Opener 1, Opener 2, and Bowler stable across 2s refreshes; only reset on match/innings/toss switch or active delivery state
   useEffect(() => {
-    if (!match) return;
+    if (!match?.id) return;
+    const contextKey = `${match.id}:${inningsNo}:${battingTeamId}:${bowlingTeamId}`;
+    const isContextChanged = lastOpenerContextRef.current !== contextKey;
+    if (isContextChanged) {
+      lastOpenerContextRef.current = contextKey;
+    }
+
     if (currentComp.activeEvents.length > 0) {
       if (currentComp.currentStrikerName) setStrikerName(currentComp.currentStrikerName);
       if (currentComp.currentNonStrikerName) setNonStrikerName(currentComp.currentNonStrikerName);
       if (currentComp.currentBowlerName) setBowlerName(currentComp.currentBowlerName);
-      setCustomStrikerMode(false);
-      setCustomNonStrikerMode(false);
-      setCustomBowlerMode(false);
+      if (isContextChanged) {
+        setCustomStrikerMode(false);
+        setCustomNonStrikerMode(false);
+        setCustomBowlerMode(false);
+      }
       return;
     }
+
+    if (!isContextChanged) return;
 
     const batNames = battingSquad.map((p) => p.name);
     const bowlNames = bowlingSquad.map((p) => p.name);
@@ -311,6 +774,98 @@ export function LiveScoringScreen() {
       ? rankPotmFromOfficialScorecard(match.officialScorecard)
       : rankPotmFromLiveInnings([inn1, inn2]);
 
+  const buildMatchSyncSnapshot = (
+    updatedEvents: BallEventDoc[],
+    extraNames: string[] = []
+  ) => {
+    const nextInn1 =
+      inningsNo === 1
+        ? computeInningsState(updatedEvents, 1, { oversLimit: match.oversLimit, ballsPerOver: bpo })
+        : inn1;
+    const nextInn2 =
+      inningsNo === 2
+        ? computeInningsState(updatedEvents, 2, {
+            oversLimit: match.revisedTarget?.overs || match.oversLimit,
+            ballsPerOver: bpo,
+          })
+        : inn2;
+    const nextSuper1 =
+      inningsNo === 3
+        ? computeInningsState(updatedEvents, 3, { oversLimit: 1, ballsPerOver: bpo })
+        : super1;
+    const nextSuper2 =
+      inningsNo === 4
+        ? computeInningsState(updatedEvents, 4, { oversLimit: 1, ballsPerOver: bpo })
+        : super2;
+
+    const nextActiveComp =
+      inningsNo === 1
+        ? nextInn1
+        : inningsNo === 2
+        ? nextInn2
+        : inningsNo === 3
+        ? nextSuper1
+        : nextSuper2;
+
+    const nextBallsLeft = Math.max(0, effectiveOversLimit * bpo - nextActiveComp.legalBalls);
+    const nextRunsNeeded = target ? Math.max(0, target - nextActiveComp.runs) : undefined;
+    const nextRrr =
+      nextRunsNeeded !== undefined && nextBallsLeft > 0
+        ? Number((nextRunsNeeded / (nextBallsLeft / bpo)).toFixed(2))
+        : undefined;
+
+    const summary = {
+      innings1Score: `${nextInn1.runs}/${nextInn1.wickets}`,
+      innings1Overs: nextInn1.oversFormatted,
+      innings2Score:
+        inningsNo === 2 || nextInn2.activeEvents.length > 0
+          ? `${nextInn2.runs}/${nextInn2.wickets}`
+          : undefined,
+      innings2Overs: nextInn2.oversFormatted,
+      currentScore: `${nextActiveComp.runs}/${nextActiveComp.wickets}`,
+      currentOvers: nextActiveComp.oversFormatted,
+      battingShort: battingTeamShort,
+      target: inningsNo === 2 ? target : undefined,
+      innings1Runs: nextInn1.runs,
+      innings1Balls: nextInn1.legalBalls,
+      innings1Wickets: nextInn1.wickets,
+      innings1OversQuota: match.oversLimit,
+      innings1AllOut: nextInn1.wickets >= 10,
+      innings2Runs: nextInn2.runs,
+      innings2Balls: nextInn2.legalBalls,
+      innings2Wickets: nextInn2.wickets,
+      innings2OversQuota: match.revisedTarget?.overs || match.oversLimit,
+      innings2AllOut: nextInn2.wickets >= 10,
+      innings1TeamId: match.summary?.innings1TeamId || match.teamAId,
+      innings2TeamId:
+        (match.summary?.innings1TeamId || match.teamAId) === match.teamAId ? match.teamBId : match.teamAId,
+      isDlsRevised: Boolean(match.revisedTarget?.targetRuns),
+      hasSuperOver: Boolean(inningsNo >= 3 || nextSuper1.activeEvents.length > 0 || nextSuper2.activeEvents.length > 0),
+    };
+
+    const cleanSummary = Object.fromEntries(Object.entries(summary).filter(([, v]) => v !== undefined));
+    const activePlayers = buildActivePlayersList(match, updatedEvents, extraNames);
+    const liveState = {
+      striker: nextActiveComp.currentStrikerName || strikerName,
+      nonStriker: nextActiveComp.currentNonStrikerName || nonStrikerName || '',
+      bowler: nextActiveComp.currentBowlerName || bowlerName,
+      innings: inningsNo,
+      runRate: nextActiveComp.runRate,
+      ...(nextRrr !== undefined ? { requiredRunRate: nextRrr } : {}),
+      isFreeHit: nextActiveComp.isNextBallFreeHit,
+    };
+
+    return {
+      nextActiveComp,
+      nextBallsLeft,
+      nextRunsNeeded,
+      nextRrr,
+      cleanSummary,
+      activePlayers,
+      liveState,
+    };
+  };
+
   const recordBall = async (opts: {
     runsBat: number;
     overrideExtraType?: ExtraType;
@@ -369,35 +924,52 @@ export function LiveScoringScreen() {
       ...(pitchCoords ? { pitchX: pitchCoords.x, pitchY: pitchCoords.y } : {}),
     };
 
-    const tempEv: BallEventDoc = { ...draft, id: 'temp', recordedBy: user.uid };
-    const nextComp = computeInningsState([...events, tempEv], inningsNo, {
-      oversLimit: effectiveOversLimit,
-      ballsPerOver: bpo,
-    });
-    const isWon = Boolean(target && nextComp.runs >= target);
-    const sticker = detectStickerForEvent(tempEv, currentComp, nextComp, isWon);
+    const eventId = `ev-${nextSeq}-${Date.now().toString(36)}`;
+    const preliminaryComp = computeInningsState(
+      [...events, { ...draft, id: eventId, recordedBy: user.uid }],
+      inningsNo,
+      { oversLimit: effectiveOversLimit, ballsPerOver: bpo }
+    );
+    const isWon = Boolean(target && preliminaryComp.runs >= target);
+    const sticker = detectStickerForEvent(
+      { ...draft, id: eventId, recordedBy: user.uid },
+      currentComp,
+      preliminaryComp,
+      isWon
+    );
     const hadCustomNote = Boolean(customComment.trim());
     const commentary = (customComment.trim() || generateAutoCommentary(draft)).slice(0, 280);
 
-    const payload = {
+    const payload: Omit<BallEventDoc, 'id' | 'createdAt'> = {
       ...draft,
       commentary,
       stickerKey: sticker,
       recordedBy: user.uid,
     };
 
-    const eventId = `ev-${nextSeq}-${Date.now().toString(36)}`;
+    const optimisticEv: BallEventDoc = { ...payload, id: eventId };
+    const updatedEvents = [...events, optimisticEv];
+    const {
+      nextActiveComp: nextComp,
+      nextBallsLeft,
+      nextRunsNeeded,
+      nextRrr,
+      cleanSummary,
+      activePlayers,
+      liveState,
+    } = buildMatchSyncSnapshot(updatedEvents, [
+      preliminaryComp.currentStrikerName || draft.strikerName,
+      preliminaryComp.currentNonStrikerName || draft.nonStrikerName || '',
+      preliminaryComp.currentBowlerName || draft.bowlerName,
+    ]);
 
-    // Immediate non-blocking celebration + SFX feedback
+    // Instant smooth UI updates
     if (sticker) {
       triggerSticker(sticker, commentary.slice(0, 52));
     }
-
-    // Update striker/non-striker suggestions cleanly
     if (nextComp.currentStrikerName) setStrikerName(nextComp.currentStrikerName);
     if (nextComp.currentNonStrikerName) setNonStrikerName(nextComp.currentNonStrikerName);
 
-    // Reset per-ball modifiers
     setExtraType('none');
     setExtraRuns(0);
     setPenaltyRuns(0);
@@ -405,156 +977,76 @@ export function LiveScoringScreen() {
     setShotCoords(null);
     setPitchCoords(null);
 
-    const innings1Comp = inningsNo === 1 ? nextComp : inn1;
-    const innings2Comp = inningsNo === 2 ? nextComp : inn2;
-    const nextBallsLeft = Math.max(0, effectiveOversLimit * bpo - nextComp.legalBalls);
-    const nextRunsNeeded = target ? Math.max(0, target - nextComp.runs) : undefined;
-    const nextRrr =
-      nextRunsNeeded !== undefined && nextBallsLeft > 0
-        ? Number((nextRunsNeeded / (nextBallsLeft / bpo)).toFixed(2))
-        : undefined;
-
-    const summary = {
-      innings1Score: `${innings1Comp.runs}/${innings1Comp.wickets}`,
-      innings1Overs: innings1Comp.oversFormatted,
-      innings2Score:
-        inningsNo === 2 || inn2.activeEvents.length > 0
-          ? `${innings2Comp.runs}/${innings2Comp.wickets}`
-          : undefined,
-      innings2Overs: innings2Comp.oversFormatted,
-      currentScore: `${nextComp.runs}/${nextComp.wickets}`,
-      currentOvers: nextComp.oversFormatted,
-      battingShort: battingTeamShort,
-      target: inningsNo === 2 ? target : undefined,
-      innings1Runs: innings1Comp.runs,
-      innings1Balls: innings1Comp.legalBalls,
-      innings1Wickets: innings1Comp.wickets,
-      innings1OversQuota: match.oversLimit,
-      innings1AllOut: innings1Comp.wickets >= 10,
-      innings2Runs: innings2Comp.runs,
-      innings2Balls: innings2Comp.legalBalls,
-      innings2Wickets: innings2Comp.wickets,
-      innings2OversQuota: match.revisedTarget?.overs || match.oversLimit,
-      innings2AllOut: innings2Comp.wickets >= 10,
-      innings1TeamId: match.summary?.innings1TeamId || match.teamAId,
-      innings2TeamId:
-        (match.summary?.innings1TeamId || match.teamAId) === match.teamAId ? match.teamBId : match.teamAId,
-      isDlsRevised: Boolean(match.revisedTarget?.targetRuns),
-      hasSuperOver: Boolean(inningsNo >= 3 || super1.activeEvents.length > 0 || super2.activeEvents.length > 0),
-    };
-
-    const activePlayers = buildActivePlayersList(match, [...events, tempEv], [
-      nextComp.currentStrikerName || draft.strikerName,
-      nextComp.currentNonStrikerName || draft.nonStrikerName || '',
-      nextComp.currentBowlerName || draft.bowlerName,
-    ]);
-
-    const liveState = {
-      striker: nextComp.currentStrikerName || draft.strikerName,
-      nonStriker: nextComp.currentNonStrikerName || draft.nonStrikerName || '',
-      bowler: nextComp.currentBowlerName || draft.bowlerName,
-      innings: inningsNo,
-      runRate: nextComp.runRate,
-      ...(nextRrr !== undefined ? { requiredRunRate: nextRrr } : {}),
-      isFreeHit: nextComp.isNextBallFreeHit,
-    };
-
     if (!isOnline) {
+      setPendingAddedEvents((prev) => [...prev, optimisticEv]);
       await enqueueOfflineBallEvent({ eventId, matchId: match.id, payload, queuedAt: Date.now() });
       await refreshPendingSync();
       showToast('Saved offline. Will sync automatically when reconnected.', 'info');
       return;
     }
 
-    try {
-      await setDoc(doc(db, 'matches', match.id, 'events', eventId), {
-        ...payload,
-        createdAt: serverTimestamp(),
-      });
-      // Strip undefined keys before Firestore updateDoc
-      const cleanSummary = Object.fromEntries(Object.entries(summary).filter(([, v]) => v !== undefined));
-      await updateDoc(doc(db, 'matches', match.id), {
-        summary: cleanSummary,
-        activePlayers,
-        liveState,
-        status: match.status === 'upcoming' ? 'live' : match.status,
-        updatedAt: serverTimestamp(),
-      });
+    // Apply optimistic state immediately and queue for strict 2-second backend batch sync
+    setPendingAddedEvents((prev) => [...prev, optimisticEv]);
+    const matchPatchPayload = {
+      summary: cleanSummary,
+      activePlayers,
+      liveState,
+      status: match.status === 'upcoming' ? 'live' : match.status,
+    };
+    setOptimisticMatchPatch((prev) => ({ ...(prev || {}), ...matchPatchPayload }));
 
-      // Automatically generate English TV-style AI commentary on every ball (unless scorer typed a custom note)
-      if (!hadCustomNote && isOnline) {
-        const strikerStats = nextComp.batters.find(
-          (b) => b.name.toLowerCase() === (draft.strikerName || '').toLowerCase()
-        );
-        const overBallLabel = formatBallBadge(tempEv);
-        setAiPendingIds((prev) => ({ ...prev, [eventId]: true }));
-        void (async () => {
-          try {
-            const resp = await fetch('/api/ai/commentary', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                matchTitle: match.title,
-                format: match.format,
-                venue: match.venue || match.city || '',
-                innings: inningsNo,
-                battingTeam: battingTeamName || battingTeamShort || 'Batting',
-                bowlingTeam: bowlingTeamName || 'Bowling',
-                overBallLabel,
-                strikerName: draft.strikerName,
-                nonStrikerName: draft.nonStrikerName,
-                bowlerName: draft.bowlerName,
-                runsBat: draft.runsBat,
-                extraType: draft.extraType,
-                extraRuns: draft.extraRuns,
-                penaltyRuns: draft.penaltyRuns,
-                wicketType: draft.wicketType,
-                dismissedPlayerName: draft.dismissedPlayerName,
-                fielderName: draft.fielderName,
-                nextBatterName: draft.nextBatterName,
-                scoreAfter: `${nextComp.runs}/${nextComp.wickets}`,
-                oversAfter: nextComp.oversFormatted,
-                crr: nextComp.runRate,
-                target,
-                runsNeeded: nextRunsNeeded,
-                ballsLeft: nextBallsLeft,
-                rrr: nextRrr,
-                isPowerplay,
-                isFreeHit: draft.isFreeHit,
-                isSuperOver: draft.isSuperOver,
-                isWon,
-                isAllOut: nextComp.wickets >= 10,
-                strikerRuns: strikerStats?.runs,
-                strikerBalls: strikerStats?.balls,
-              }),
-            });
-            const data = (await resp.json().catch(() => ({}))) as { commentary?: string; error?: string };
-            if (!resp.ok || !data.commentary) {
-              const errMsg = data.error || 'AI commentary service returned an error.';
-              setAiErrorBanner(errMsg);
-              return;
-            }
-            setAiErrorBanner(null);
-            await updateDoc(doc(db, 'matches', match.id, 'events', eventId), {
-              commentary: data.commentary.slice(0, 280),
-            });
-          } catch (aiErr) {
-            setAiErrorBanner(aiErr instanceof Error ? aiErr.message : 'Unable to reach AI commentary service.');
-          } finally {
-            setAiPendingIds((prev) => {
-              const next = { ...prev };
-              delete next[eventId];
-              return next;
-            });
-          }
-        })();
-      }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `matches/${match.id}/events/${eventId}`);
+    const q = pendingQueueRef.current;
+    q.added.set(eventId, payload);
+    q.matchPatch = { ...(q.matchPatch || {}), ...matchPatchPayload };
+
+    if (!hadCustomNote) {
+      const strikerStats = nextComp.batters.find(
+        (b) => b.name.toLowerCase() === (draft.strikerName || '').toLowerCase()
+      );
+      q.aiJobs.push({
+        eventId,
+        body: {
+          matchTitle: match.title,
+          format: match.format,
+          venue: match.venue || match.city || '',
+          innings: inningsNo,
+          battingTeam: battingTeamName || battingTeamShort || 'Batting',
+          bowlingTeam: bowlingTeamName || 'Bowling',
+          overBallLabel: formatBallBadge(optimisticEv),
+          strikerName: draft.strikerName,
+          nonStrikerName: draft.nonStrikerName,
+          bowlerName: draft.bowlerName,
+          runsBat: draft.runsBat,
+          extraType: draft.extraType,
+          extraRuns: draft.extraRuns,
+          penaltyRuns: draft.penaltyRuns,
+          wicketType: draft.wicketType,
+          dismissedPlayerName: draft.dismissedPlayerName,
+          fielderName: draft.fielderName,
+          nextBatterName: draft.nextBatterName,
+          scoreAfter: `${nextComp.runs}/${nextComp.wickets}`,
+          oversAfter: nextComp.oversFormatted,
+          crr: nextComp.runRate,
+          target,
+          runsNeeded: nextRunsNeeded,
+          ballsLeft: nextBallsLeft,
+          rrr: nextRrr,
+          isPowerplay,
+          isFreeHit: draft.isFreeHit,
+          isSuperOver: draft.isSuperOver,
+          isWon,
+          isAllOut: nextComp.wickets >= 10,
+          strikerRuns: strikerStats?.runs,
+          strikerBalls: strikerStats?.balls,
+        },
+      });
     }
+
+    updatePendingBadge();
+    scheduleBatchFlush();
   };
 
-  const handleUndo = async () => {
+  const handleUndo = () => {
     if (!canScore) return;
     const lastActive = [...events]
       .filter((e) => e.innings === inningsNo && !e.isUndone)
@@ -563,15 +1055,32 @@ export function LiveScoringScreen() {
       showToast('Nothing to undo in this innings.', 'info');
       return;
     }
-    try {
-      await updateDoc(doc(db, 'matches', match.id, 'events', lastActive.id), { isUndone: true });
-      showToast(`Undid ball: ${formatBallBadge(lastActive)}`, 'info');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `matches/${match.id}/events/${lastActive.id}`);
-    }
+
+    const updatedEvents = events.map((ev) => (ev.id === lastActive.id ? { ...ev, isUndone: true } : ev));
+    const { nextActiveComp, cleanSummary, activePlayers, liveState } = buildMatchSyncSnapshot(updatedEvents);
+
+    setPendingUndoneMap((prev) => ({ ...prev, [lastActive.id]: true }));
+    if (nextActiveComp.currentStrikerName) setStrikerName(nextActiveComp.currentStrikerName);
+    if (nextActiveComp.currentNonStrikerName) setNonStrikerName(nextActiveComp.currentNonStrikerName);
+    if (nextActiveComp.currentBowlerName) setBowlerName(nextActiveComp.currentBowlerName);
+
+    const matchPatchPayload = {
+      summary: cleanSummary,
+      activePlayers,
+      liveState,
+    };
+    setOptimisticMatchPatch((prev) => ({ ...(prev || {}), ...matchPatchPayload }));
+
+    const q = pendingQueueRef.current;
+    q.undone.set(lastActive.id, true);
+    q.matchPatch = { ...(q.matchPatch || {}), ...matchPatchPayload };
+    updatePendingBadge();
+    scheduleBatchFlush();
+
+    showToast(`Undid ball: ${formatBallBadge(lastActive)}`, 'info');
   };
 
-  const handleRedo = async () => {
+  const handleRedo = () => {
     if (!canScore) return;
     const firstUndone = [...events]
       .filter((e) => e.innings === inningsNo && e.isUndone)
@@ -580,12 +1089,29 @@ export function LiveScoringScreen() {
       showToast('Nothing to redo in this innings.', 'info');
       return;
     }
-    try {
-      await updateDoc(doc(db, 'matches', match.id, 'events', firstUndone.id), { isUndone: false });
-      showToast(`Restored ball: ${formatBallBadge(firstUndone)}`, 'success');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `matches/${match.id}/events/${firstUndone.id}`);
-    }
+
+    const updatedEvents = events.map((ev) => (ev.id === firstUndone.id ? { ...ev, isUndone: false } : ev));
+    const { nextActiveComp, cleanSummary, activePlayers, liveState } = buildMatchSyncSnapshot(updatedEvents);
+
+    setPendingUndoneMap((prev) => ({ ...prev, [firstUndone.id]: false }));
+    if (nextActiveComp.currentStrikerName) setStrikerName(nextActiveComp.currentStrikerName);
+    if (nextActiveComp.currentNonStrikerName) setNonStrikerName(nextActiveComp.currentNonStrikerName);
+    if (nextActiveComp.currentBowlerName) setBowlerName(nextActiveComp.currentBowlerName);
+
+    const matchPatchPayload = {
+      summary: cleanSummary,
+      activePlayers,
+      liveState,
+    };
+    setOptimisticMatchPatch((prev) => ({ ...(prev || {}), ...matchPatchPayload }));
+
+    const q = pendingQueueRef.current;
+    q.undone.set(firstUndone.id, false);
+    q.matchPatch = { ...(q.matchPatch || {}), ...matchPatchPayload };
+    updatePendingBadge();
+    scheduleBatchFlush();
+
+    showToast(`Restored ball: ${formatBallBadge(firstUndone)}`, 'success');
   };
 
   const handleSwapStrike = () => {
@@ -617,9 +1143,9 @@ export function LiveScoringScreen() {
       const updatePayload: Record<string, unknown> = {
         tossWinnerId: nextWinnerId,
         tossDecision: nextDecision,
-        updatedAt: serverTimestamp(),
       };
 
+      let optimisticSummaryPatch: Partial<MatchDoc['summary']> | undefined;
       if (!hasAnyDeliveries) {
         const otherTeamId = nextWinnerId === match.teamAId ? match.teamBId : match.teamAId;
         const newInnings1TeamId = nextDecision === 'bat' ? nextWinnerId : otherTeamId;
@@ -631,12 +1157,25 @@ export function LiveScoringScreen() {
           innings2TeamId: newInnings2TeamId,
           ...(inningsNo === 1 && newBattingShort ? { battingShort: newBattingShort } : {}),
         };
-        updatePayload.summary = Object.fromEntries(
+        const cleanNextSummary = Object.fromEntries(
           Object.entries(nextSummary).filter(([, v]) => v !== undefined)
         );
+        updatePayload.summary = cleanNextSummary;
+        optimisticSummaryPatch = cleanNextSummary;
       }
 
-      await updateDoc(doc(db, 'matches', match.id), updatePayload);
+      // Immediate optimistic feedback for Toss controls & batting team
+      setOptimisticMatchPatch((prev) => ({
+        ...(prev || {}),
+        tossWinnerId: nextWinnerId,
+        tossDecision: nextDecision,
+        ...(optimisticSummaryPatch ? { summary: optimisticSummaryPatch } : {}),
+      }));
+
+      await updateDoc(doc(db, 'matches', match.id), {
+        ...updatePayload,
+        updatedAt: serverTimestamp(),
+      });
       const winnerLabel =
         (nextWinnerId === match.teamAId ? match.teamAName : match.teamBName) ||
         (nextWinnerId === match.teamAId ? match.teamAShort : match.teamBShort) ||
@@ -657,13 +1196,15 @@ export function LiveScoringScreen() {
 
   const handleSaveRevisedTarget = async () => {
     if (!canScore) return;
+    const revisedTarget = {
+      targetRuns: Math.max(1, revisedTargetInput),
+      overs: Math.max(1, revisedOversInput),
+      reason: rainReason.trim().slice(0, 120) || 'Revised target',
+    };
     try {
+      setOptimisticMatchPatch((prev) => ({ ...(prev || {}), revisedTarget }));
       await updateDoc(doc(db, 'matches', match.id), {
-        revisedTarget: {
-          targetRuns: Math.max(1, revisedTargetInput),
-          overs: Math.max(1, revisedOversInput),
-          reason: rainReason.trim().slice(0, 120) || 'Revised target',
-        },
+        revisedTarget,
         updatedAt: serverTimestamp(),
       });
       setShowRainModal(false);
@@ -673,8 +1214,13 @@ export function LiveScoringScreen() {
     }
   };
 
-  const handleCompleteMatch = async () => {
+  const handleCompleteMatch = () => {
     if (!canScore || !user) return;
+    if (!isOnline) {
+      showToast('Reconnect to the internet to finalize the match.', 'error');
+      return;
+    }
+
     const i1Team = match.summary?.innings1TeamId || match.teamAId;
     const i2Team = i1Team === match.teamAId ? match.teamBId : match.teamAId;
     const i1Name = i1Team === match.teamAId ? match.teamAName : match.teamBName;
@@ -716,101 +1262,64 @@ export function LiveScoringScreen() {
       hasSuperOver: Boolean(super1.activeEvents.length > 0 || super2.activeEvents.length > 0),
     };
 
-    try {
-      await updateDoc(doc(db, 'matches', match.id), {
-        status: 'completed',
-        winnerTeamId,
-        resultText,
-        summary: finalSummary,
-        activePlayers: buildActivePlayersList(match, events),
-        playerOfMatch:
-          playerOfMatch.trim().slice(0, 80) ||
-          potmCandidates[0]?.name ||
-          inn1.batters[0]?.name ||
-          '',
-        updatedAt: serverTimestamp(),
-      });
+    const finalMatchPayload = {
+      status: 'completed' as const,
+      winnerTeamId,
+      resultText,
+      summary: finalSummary,
+      activePlayers: buildActivePlayersList(match, events),
+      playerOfMatch:
+        playerOfMatch.trim().slice(0, 80) ||
+        potmCandidates[0]?.name ||
+        inn1.batters[0]?.name ||
+        '',
+    };
 
-      // Aggregate real ICC career stats onto matching player profiles owned by this user or admin
-      const allBatters = [...inn1.batters, ...inn2.batters];
-      const allBowlers = [...inn1.bowlers, ...inn2.bowlers];
-      const touchedIds = new Set<string>();
-      for (const p of players) {
-        if (!isAdmin && p.ownerId !== user.uid) continue;
-        const pname = p.name.toLowerCase().trim();
-        const batLines = allBatters.filter((b) => b.name.toLowerCase().trim() === pname);
-        const bowlLines = allBowlers.filter((b) => b.name.toLowerCase().trim() === pname);
-        if (batLines.length === 0 && bowlLines.length === 0) continue;
-        if (touchedIds.has(p.id)) continue;
-        touchedIds.add(p.id);
+    setOptimisticMatchPatch((prev) => ({ ...(prev || {}), ...finalMatchPayload }));
+    const q = pendingQueueRef.current;
+    q.matchPatch = { ...(q.matchPatch || {}), ...finalMatchPayload };
+    q.completionJob = {
+      matchId: match.id,
+      resultText,
+      inn1Batters: inn1.batters,
+      inn2Batters: inn2.batters,
+      inn1Bowlers: inn1.bowlers,
+      inn2Bowlers: inn2.bowlers,
+    };
 
-        const addRuns = batLines.reduce((s, b) => s + b.runs, 0);
-        const addBallsFaced = batLines.reduce((s, b) => s + b.balls, 0);
-        const addFours = batLines.reduce((s, b) => s + b.fours, 0);
-        const addSixes = batLines.reduce((s, b) => s + b.sixes, 0);
-        const addInnings = batLines.length;
-        const addNotOuts = batLines.filter((b) => !b.isOut).length;
-        const addFifties = batLines.filter((b) => b.runs >= 50 && b.runs < 100).length;
-        const addHundreds = batLines.filter((b) => b.runs >= 100).length;
-        const maxBat = batLines.reduce((m, b) => Math.max(m, b.runs), 0);
-
-        const addWkts = bowlLines.reduce((s, b) => s + b.wickets, 0);
-        const addRunsCon = bowlLines.reduce((s, b) => s + b.runs, 0);
-        const addBallsBowled = bowlLines.reduce((s, b) => s + b.balls, 0);
-
-        let bestW = p.bestBowlingWickets || 0;
-        let bestR = p.bestBowlingRuns || 0;
-        for (const bw of bowlLines) {
-          if (bw.wickets > bestW || (bw.wickets === bestW && bw.wickets > 0 && bw.runs < bestR)) {
-            bestW = bw.wickets;
-            bestR = bw.runs;
-          }
-        }
-
-        try {
-          await updateDoc(doc(db, 'players', p.id), {
-            matches: (p.matches || 0) + 1,
-            inningsBatted: (p.inningsBatted ?? p.matches ?? 0) + addInnings,
-            notOuts: (p.notOuts || 0) + addNotOuts,
-            runs: (p.runs || 0) + addRuns,
-            ballsFaced: (p.ballsFaced || 0) + addBallsFaced,
-            fours: (p.fours || 0) + addFours,
-            sixes: (p.sixes || 0) + addSixes,
-            fifties: (p.fifties || 0) + addFifties,
-            hundreds: (p.hundreds || 0) + addHundreds,
-            highestScore: Math.max(p.highestScore || 0, maxBat),
-            wickets: (p.wickets || 0) + addWkts,
-            runsConceded: (p.runsConceded || 0) + addRunsCon,
-            ballsBowled: (p.ballsBowled || 0) + addBallsBowled,
-            bestBowlingWickets: bestW,
-            bestBowlingRuns: bestR,
-          });
-        } catch (statErr) {
-          console.warn('Career stat sync skipped for player:', p.name, statErr);
-        }
-      }
-
-      triggerSticker('MATCH_WON', resultText);
-      setShowFinishModal(false);
-      showToast('Match completed, sealed, and career stats updated!', 'success');
-      navigate('scorecard', { matchId: match.id });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `matches/${match.id}`);
-    }
+    triggerSticker('MATCH_WON', resultText);
+    setShowFinishModal(false);
+    updatePendingBadge();
+    scheduleBatchFlush();
   };
 
-  const handleSaveEdit = async () => {
+  const handleSaveEdit = () => {
     if (!editingEvent || !canScore) return;
-    try {
-      await updateDoc(doc(db, 'matches', match.id, 'events', editingEvent.id), {
-        runsBat: editRuns,
-        commentary: editComm.slice(0, 280),
-      });
-      setEditingEvent(null);
-      showToast('Ball event updated.', 'success');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `matches/${match.id}/events/${editingEvent.id}`);
-    }
+    const cleanComment = editComm.slice(0, 280);
+    const updatedEvents = events.map((ev) =>
+      ev.id === editingEvent.id ? { ...ev, runsBat: editRuns, commentary: cleanComment } : ev
+    );
+    const { cleanSummary, activePlayers, liveState } = buildMatchSyncSnapshot(updatedEvents);
+
+    setPendingEditedMap((prev) => ({
+      ...prev,
+      [editingEvent.id]: { runsBat: editRuns, commentary: cleanComment },
+    }));
+    const matchPatchPayload = {
+      summary: cleanSummary,
+      activePlayers,
+      liveState,
+    };
+    setOptimisticMatchPatch((prev) => ({ ...(prev || {}), ...matchPatchPayload }));
+
+    const q = pendingQueueRef.current;
+    q.edited.set(editingEvent.id, { runsBat: editRuns, commentary: cleanComment });
+    q.matchPatch = { ...(q.matchPatch || {}), ...matchPatchPayload };
+
+    setEditingEvent(null);
+    updatePendingBadge();
+    scheduleBatchFlush();
+    showToast('Ball event updated.', 'success');
   };
 
   const tossWinnerName =
@@ -990,10 +1499,15 @@ export function LiveScoringScreen() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {(pendingSyncCount > 0 || isSyncingBatch) && (
+            <span className="px-2 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
+              {isSyncingBatch ? 'Syncing score…' : `Queued (${pendingSyncCount}) · 2s sync`}
+            </span>
+          )}
           <button
             type="button"
             onClick={handleUndo}
-            disabled={!canScore}
+            disabled={!canScore || match.status === 'completed'}
             className="inline-flex min-h-[40px] items-center gap-1.5 glass-control rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-40"
           >
             <Undo2 className="h-3.5 w-3.5" /> Undo
@@ -1001,7 +1515,7 @@ export function LiveScoringScreen() {
           <button
             type="button"
             onClick={handleRedo}
-            disabled={!canScore}
+            disabled={!canScore || match.status === 'completed'}
             className="inline-flex min-h-[40px] items-center gap-1.5 glass-control rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-40"
           >
             <Redo2 className="h-3.5 w-3.5" /> Redo
@@ -1009,7 +1523,7 @@ export function LiveScoringScreen() {
           <button
             type="button"
             onClick={() => setShowRainModal(true)}
-            disabled={!canScore}
+            disabled={!canScore || match.status === 'completed'}
             className="inline-flex min-h-[40px] items-center gap-1.5 glass-control rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-40"
           >
             <CloudRain className="h-3.5 w-3.5" /> DLS

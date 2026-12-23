@@ -305,11 +305,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    let matchesInitialized = false;
+    let latestMatches: MatchDoc[] | null = null;
+    let matchesTimer: number | null = null;
+
     const unsubMatches = onSnapshot(
       query(collection(db, 'matches'), orderBy('updatedAt', 'desc'), limit(80)),
       (snap) => {
-        setMatches(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MatchDoc, 'id'>) })));
-        markLoaded();
+        const mapped = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MatchDoc, 'id'>) }));
+        const hasStructuralChange =
+          !matchesInitialized || snap.docChanges().some((c) => c.type === 'added' || c.type === 'removed');
+
+        if (hasStructuralChange) {
+          matchesInitialized = true;
+          latestMatches = null;
+          if (matchesTimer !== null) {
+            window.clearTimeout(matchesTimer);
+            matchesTimer = null;
+          }
+          setMatches(mapped);
+          markLoaded();
+          return;
+        }
+
+        latestMatches = mapped;
+        if (matchesTimer === null) {
+          matchesTimer = window.setTimeout(() => {
+            matchesTimer = null;
+            if (latestMatches) {
+              setMatches(latestMatches);
+              latestMatches = null;
+            }
+          }, 2000);
+        }
       },
       (err) => {
         console.warn('Matches listener warning:', err.message);
@@ -331,6 +359,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubTournaments();
       unsubMatches();
       unsubPosts();
+      if (matchesTimer !== null) {
+        window.clearTimeout(matchesTimer);
+      }
     };
   }, []);
 
