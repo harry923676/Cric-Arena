@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Award,
   BarChart3,
   Bell,
@@ -23,7 +24,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AppProvider, useApp } from './context/AppContext';
+import { AppProvider, SCREEN_LABELS, useApp } from './context/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { StickerToastOverlay } from './components/CricketStickers';
 import { SpotlightSearch } from './components/SpotlightSearch';
@@ -168,6 +169,8 @@ function CricArenaShell() {
     isAdmin,
     screen,
     navigate,
+    goBack,
+    previousScreen,
     resolvedTheme,
     updateSettings,
     notifications,
@@ -441,7 +444,37 @@ function CricArenaShell() {
       </header>
 
       {/* Full-Width Fluid Main Content Area with Bottom Bar Clearance */}
-      <main className="w-full flex-1 px-4 pt-6 pb-24 sm:px-6 lg:px-8">
+      <main className="w-full flex-1 px-4 pt-4 pb-24 sm:px-6 lg:px-8">
+        {/* Global Sub-Header Back Bar (shown on all sub-screens except Landing) */}
+        <div className="mb-5 flex items-center justify-between gap-4 border-b border-slate-900/8 pb-3 dark:border-white/8">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                setMobileMenuOpen(false);
+                goBack();
+              }}
+              aria-label={previousScreen ? `Back to ${SCREEN_LABELS[previousScreen]}` : 'Go back'}
+              className="glass-control inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 text-slate-700 transition hover:text-slate-900 active:scale-[0.98] dark:text-slate-200 dark:hover:text-white"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0" />
+              <span>Back</span>
+            </button>
+            <div className="flex min-w-0 items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              {previousScreen && (
+                <>
+                  <span className="hidden truncate sm:inline">{SCREEN_LABELS[previousScreen]}</span>
+                  <span className="hidden sm:inline" aria-hidden="true">·</span>
+                </>
+              )}
+              <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                {SCREEN_LABELS[screen]}
+              </span>
+            </div>
+          </div>
+        </div>
+
         {renderScreen()}
       </main>
 

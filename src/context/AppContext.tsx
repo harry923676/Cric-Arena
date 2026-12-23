@@ -47,6 +47,38 @@ export interface ToastMessage {
   tone?: 'success' | 'error' | 'info';
 }
 
+export const SCREEN_LABELS: Record<ScreenId, string> = {
+  landing: 'Home',
+  login: 'Sign In',
+  dashboard: 'Dashboard',
+  'live-matches': 'Live Matches',
+  scoring: 'Scoring Console',
+  scorecard: 'Scorecard',
+  analytics: 'Match Analytics',
+  'create-match': 'New Match',
+  teams: 'Teams',
+  'player-profile': 'Player Profile',
+  tournaments: 'Tournaments',
+  'points-table': 'Points Table',
+  leaderboard: 'Leaderboards',
+  community: 'Community',
+  notifications: 'Notifications',
+  stickers: 'Stickers',
+  settings: 'Settings',
+  admin: 'Admin Console',
+};
+
+interface NavigationSnapshot {
+  screen: ScreenId;
+  activeMatchId: string | null;
+  activePlayerId: string | null;
+  activeTournamentId: string | null;
+}
+
+interface NavigationState extends NavigationSnapshot {
+  history: NavigationSnapshot[];
+}
+
 interface AppContextValue {
   user: User | null;
   authReady: boolean;
@@ -59,6 +91,9 @@ interface AppContextValue {
   activePlayerId: string | null;
   activeTournamentId: string | null;
   navigate: (screen: ScreenId, opts?: { matchId?: string; playerId?: string; tournamentId?: string }) => void;
+  goBack: () => void;
+  canGoBack: boolean;
+  previousScreen: ScreenId | null;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   teams: TeamDoc[];
@@ -122,10 +157,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : true
   );
 
-  const [screen, setScreen] = useState<ScreenId>('landing');
-  const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
-  const [activePlayerId, setActivePlayerId] = useState<string | null>(null);
-  const [activeTournamentId, setActiveTournamentId] = useState<string | null>(null);
+  const [navState, setNavState] = useState<NavigationState>({
+    screen: 'landing',
+    activeMatchId: null,
+    activePlayerId: null,
+    activeTournamentId: null,
+    history: [],
+  });
+
+  const { screen, activeMatchId, activePlayerId, activeTournamentId } = navState;
 
   const [teams, setTeams] = useState<TeamDoc[]>([]);
   const [players, setPlayers] = useState<PlayerDoc[]>([]);
@@ -218,8 +258,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const params = new URLSearchParams(window.location.search);
     const matchParam = params.get('match');
     if (matchParam) {
-      setActiveMatchId(matchParam);
-      setScreen('scorecard');
+      setNavState({
+        screen: 'scorecard',
+        activeMatchId: matchParam,
+        activePlayerId: null,
+        activeTournamentId: null,
+        history: [],
+      });
     }
     void testFirestoreConnection();
   }, []);
@@ -475,14 +520,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const navigate = useCallback(
     (next: ScreenId, opts?: { matchId?: string; playerId?: string; tournamentId?: string }) => {
-      if (opts?.matchId !== undefined) setActiveMatchId(opts.matchId);
-      if (opts?.playerId !== undefined) setActivePlayerId(opts.playerId);
-      if (opts?.tournamentId !== undefined) setActiveTournamentId(opts.tournamentId);
-      setScreen(next);
+      setNavState((prev) => {
+        const nextMatchId = opts?.matchId !== undefined ? opts.matchId : prev.activeMatchId;
+        const nextPlayerId = opts?.playerId !== undefined ? opts.playerId : prev.activePlayerId;
+        const nextTournamentId =
+          opts?.tournamentId !== undefined ? opts.tournamentId : prev.activeTournamentId;
+
+        if (
+          prev.screen === next &&
+          prev.activeMatchId === nextMatchId &&
+          prev.activePlayerId === nextPlayerId &&
+          prev.activeTournamentId === nextTournamentId
+        ) {
+          return prev;
+        }
+
+        const currentSnap: NavigationSnapshot = {
+          screen: prev.screen,
+          activeMatchId: prev.activeMatchId,
+          activePlayerId: prev.activePlayerId,
+          activeTournamentId: prev.activeTournamentId,
+        };
+
+        return {
+          screen: next,
+          activeMatchId: nextMatchId,
+          activePlayerId: nextPlayerId,
+          activeTournamentId: nextTournamentId,
+          history: [...prev.history, currentSnap].slice(-50),
+        };
+      });
       window.scrollTo({ top: 0, behavior: 'auto' });
     },
     []
   );
+
+  const goBack = useCallback(() => {
+    setNavState((prev) => {
+      if (prev.history.length > 0) {
+        const target = prev.history[prev.history.length - 1];
+        return {
+          ...target,
+          history: prev.history.slice(0, -1),
+        };
+      }
+      const fallbackScreen: ScreenId =
+        prev.screen === 'dashboard' || prev.screen === 'login' ? 'landing' : 'dashboard';
+      return {
+        screen: fallbackScreen,
+        activeMatchId: prev.activeMatchId,
+        activePlayerId: prev.activePlayerId,
+        activeTournamentId: prev.activeTournamentId,
+        history: [],
+      };
+    });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const canGoBack = navState.screen !== 'landing';
+  const previousScreen: ScreenId | null =
+    navState.history.length > 0
+      ? navState.history[navState.history.length - 1].screen
+      : navState.screen === 'landing'
+      ? null
+      : navState.screen === 'dashboard' || navState.screen === 'login'
+      ? 'landing'
+      : 'dashboard';
 
   const updateSettings = useCallback(
     async (partial: Partial<UserSettings>) => {
@@ -517,7 +620,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(async () => {
     await signOutUser();
     showToast('Signed out.', 'info');
-    setScreen('landing');
+    setNavState({
+      screen: 'landing',
+      activeMatchId: null,
+      activePlayerId: null,
+      activeTournamentId: null,
+      history: [],
+    });
   }, [showToast]);
 
   const dcplImported = useMemo(
@@ -560,6 +669,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         activePlayerId,
         activeTournamentId,
         navigate,
+        goBack,
+        canGoBack,
+        previousScreen,
         signIn,
         signOut,
         teams: visibleTeams,

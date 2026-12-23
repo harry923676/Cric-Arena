@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { SCREEN_LABELS, useApp } from '../context/AppContext';
 import { ASSETS } from '../lib/assets';
 import { SafeImage } from '../components/SafeImage';
 
 export function LoginScreen() {
-  const { signIn, user, navigate, showToast } = useApp();
+  const { signIn, user, navigate, goBack, previousScreen, showToast } = useApp();
   const [roleChoice, setRoleChoice] = useState('Scorer');
   const [busy, setBusy] = useState(false);
 
@@ -43,11 +43,15 @@ export function LoginScreen() {
       <div className="flex flex-col justify-center px-6 py-12 sm:px-14">
         <button
           type="button"
-          onClick={() => navigate('landing')}
-          className="mb-10 inline-flex w-fit items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+          onClick={goBack}
+          className="mb-10 inline-flex min-h-[40px] w-fit items-center gap-2 text-sm font-medium whitespace-nowrap text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
         >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Cric-Arena
+          <ArrowLeft className="h-4 w-4 shrink-0" />
+          <span>
+            {previousScreen && previousScreen !== 'landing'
+              ? `Back to ${SCREEN_LABELS[previousScreen]}`
+              : 'Back to Cric-Arena'}
+          </span>
         </button>
 
         <div className="glass-panel mx-auto w-full max-w-md rounded-[26px] p-8">
