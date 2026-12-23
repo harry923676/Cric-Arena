@@ -112,6 +112,23 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.get('/cric-arena-promo-4k.mp4', (req, res) => {
+    const candidates = [
+      path.resolve(__dirname, 'public', 'cric-arena-promo-4k.mp4'),
+      path.resolve(__dirname, 'dist', 'cric-arena-promo-4k.mp4'),
+    ];
+    const videoPath = candidates.find((p) => fs.existsSync(p));
+    if (!videoPath) {
+      res.status(404).json({ error: 'Promotional video not found.' });
+      return;
+    }
+    res.type('video/mp4');
+    if (req.query.download === '1') {
+      res.setHeader('Content-Disposition', 'attachment; filename="cric-arena-promo-4k.mp4"');
+    }
+    res.sendFile(videoPath);
+  });
+
   app.post('/api/ai/commentary', async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
