@@ -1,10 +1,11 @@
 import 'dotenv/config';
+import http from 'http';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
-import { createServer as createViteServer } from 'vite';
+import { createServer as createViteServer, type Plugin } from 'vite';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -163,13 +164,35 @@ async function startServer() {
     }
   });
 
+  const httpServer = http.createServer(app);
+  const disableHmr = process.env.DISABLE_HMR === 'true';
+
+  const disableHmrClientPlugin: Plugin = {
+    name: 'cric-arena-disable-hmr-ws',
+    enforce: 'post',
+    transform(code, id) {
+      if (!disableHmr) return null;
+      if (id.replace(/\\/g, '/').includes('/vite/dist/client/client.mjs')) {
+        return {
+          code: code.replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR WebSocket disabled (DISABLE_HMR=true) */'
+          ),
+          map: null,
+        };
+      }
+      return null;
+    },
+  };
+
   if (!isProd) {
     const vite = await createViteServer({
+      plugins: [disableHmrClientPlugin],
       server: {
         middlewareMode: true,
-        hmr: false,
-        ws: false,
-        watch: process.env.DISABLE_HMR === 'true' ? null : {},
+        hmr: disableHmr ? false : { server: httpServer },
+        ws: disableHmr ? false : undefined,
+        watch: disableHmr ? null : {},
       },
       appType: 'spa',
     });
@@ -188,7 +211,7 @@ async function startServer() {
     }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Cric-Arena server listening on http://localhost:${PORT}`);
   });
 }
