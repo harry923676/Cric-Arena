@@ -422,7 +422,7 @@ function CricArenaShell() {
     <div className="relative flex min-h-screen w-full flex-col overflow-x-clip text-[#0B1324] dark:text-[#F8FAFC]">
       <div className="ca-ambient-mesh" aria-hidden="true" />
 
-      {/* Minimal Top Bar: Drawer Toggle + Bold Cric_arena Only */}
+      {/* Minimal Top Bar: Drawer Toggle + Bold Cric-Arena Only */}
       <header className="glass-topbar sticky top-0 z-30 w-full">
         <div className="flex h-14 w-full items-center gap-3 px-4 sm:px-6">
           <button
@@ -453,7 +453,7 @@ function CricArenaShell() {
             }}
             className="font-display text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 sm:text-xl dark:text-white"
           >
-            Cric_arena
+            Cric-Arena
           </button>
         </div>
       </header>
@@ -537,7 +537,7 @@ function CricArenaShell() {
           >
             <div className="flex h-14 items-center justify-between border-b border-slate-900/10 px-4 dark:border-white/10">
               <span className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
-                Cric_arena
+                Cric-Arena
               </span>
               <button
                 type="button"

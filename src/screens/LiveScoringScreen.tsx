@@ -671,14 +671,14 @@ export function LiveScoringScreen() {
     if (currentComp.activeEvents.length > 0) {
       if (currentComp.currentStrikerName) setStrikerName(currentComp.currentStrikerName);
       if (currentComp.currentNonStrikerName) setNonStrikerName(currentComp.currentNonStrikerName);
-      // Do not overwrite a newly chosen next-over bowler when sitting at an over boundary
-      if (currentComp.currentBowlerName && (isContextChanged || !isOverBoundary)) {
-        setBowlerName(currentComp.currentBowlerName);
-      }
+      // At an over boundary, clear the outgoing bowler so the scorer must strictly pick a new bowler
       if (isContextChanged) {
+        setBowlerName(isOverBoundary ? '' : currentComp.currentBowlerName || '');
         setCustomStrikerMode(false);
         setCustomNonStrikerMode(false);
         setCustomBowlerMode(false);
+      } else if (!isOverBoundary && currentComp.currentBowlerName) {
+        setBowlerName(currentComp.currentBowlerName);
       }
       return;
     }
@@ -784,7 +784,9 @@ export function LiveScoringScreen() {
       : linkedTournament?.maxOversPerBowler ?? 0;
 
   const formatOversFromBalls = (balls: number) => `${Math.floor(balls / bpo)}.${balls % bpo}`;
-  const selectedBowlerKey = (bowlerName || activeBowler).trim().toLowerCase();
+  const isAtOverBoundary = currentComp.legalBalls > 0 && currentComp.legalBalls % bpo === 0;
+  const effectiveSelectedBowler = isAtOverBoundary ? bowlerName.trim() : (bowlerName || activeBowler).trim();
+  const selectedBowlerKey = effectiveSelectedBowler.toLowerCase();
   const selectedBowlerBalls = bowlerLegalBallsMap.get(selectedBowlerKey) || 0;
   const isBowlerLimitReached =
     maxOversPerBowler > 0 && selectedBowlerBalls >= maxOversPerBowler * bpo;
@@ -812,6 +814,9 @@ export function LiveScoringScreen() {
   const prevOverFinishingBowlerKey = prevOverFinishingBowler.toLowerCase();
   const isConsecutiveBowlerBlocked = Boolean(
     !isInningsComplete && prevOverFinishingBowlerKey && selectedBowlerKey === prevOverFinishingBowlerKey
+  );
+  const isNextBowlerRequired = Boolean(
+    !isInningsComplete && isAtOverBoundary && (!effectiveSelectedBowler || isConsecutiveBowlerBlocked)
   );
   const lastCompletedOverSummary =
     completedOversCount >= 1 ? currentComp.overs[completedOversCount - 1] : undefined;
@@ -1048,9 +1053,11 @@ export function LiveScoringScreen() {
       );
       return;
     }
-    if (isConsecutiveBowlerBlocked) {
+    if (isConsecutiveBowlerBlocked || isNextBowlerRequired) {
       showToast(
-        `${prevOverFinishingBowler} bowled the previous over and cannot bowl consecutive overs.`,
+        prevOverFinishingBowler
+          ? `Over ${completedOversCount} complete. Select a different bowler from ${prevOverFinishingBowler} to continue.`
+          : 'Select a new bowler to start the next over.',
         'error'
       );
       openNextBowlerPrompt(prevOverFinishingBowler, bowlerLegalBallsMap);
@@ -1091,7 +1098,7 @@ export function LiveScoringScreen() {
       isUndone: false,
       strikerName: (strikerName || activeStriker).slice(0, 64),
       nonStrikerName: (nonStrikerName || activeNonStriker).slice(0, 64),
-      bowlerName: (bowlerName || activeBowler).slice(0, 64),
+      bowlerName: (effectiveSelectedBowler || activeBowler).slice(0, 64),
       runsBat: exType === 'wide' || exType === 'bye' || exType === 'legbye' ? 0 : opts.runsBat,
       extraType: exType,
       extraRuns: exRuns,
@@ -1184,6 +1191,8 @@ export function LiveScoringScreen() {
         const updatedBallsMap = new Map(bowlerLegalBallsMap);
         const bKey = (draft.bowlerName || '').trim().toLowerCase();
         if (bKey) updatedBallsMap.set(bKey, (updatedBallsMap.get(bKey) || 0) + 1);
+        setBowlerName('');
+        setCustomBowlerMode(false);
         openNextBowlerPrompt(draft.bowlerName, updatedBallsMap);
       }
     };
@@ -2022,7 +2031,13 @@ export function LiveScoringScreen() {
                 </div>
                 {!customBowlerMode && bowlingOptions.length > 0 ? (
                   <select
-                    value={bowlingOptions.includes(bowlerName) ? bowlerName : '__custom__'}
+                    value={
+                      !bowlerName
+                        ? ''
+                        : bowlingOptions.includes(bowlerName)
+                        ? bowlerName
+                        : '__custom__'
+                    }
                     onChange={(e) => {
                       if (e.target.value === '__custom__') {
                         setCustomBowlerMode(true);
@@ -2034,9 +2049,10 @@ export function LiveScoringScreen() {
                       }
                     }}
                     className={`glass-input mt-1 w-full rounded-lg px-2.5 py-2 text-sm text-slate-900 outline-none dark:text-white ${
-                      isBowlerLimitReached || isConsecutiveBowlerBlocked ? 'border-rose-500 ring-1 ring-rose-500/40' : ''
+                      isBowlerLimitReached || isNextBowlerRequired ? 'border-rose-500 ring-1 ring-rose-500/40' : ''
                     }`}
                   >
+                    {!bowlerName && <option value="">Select next bowler...</option>}
                     {!bowlingOptions.includes(bowlerName) && bowlerName && (
                       <option value={bowlerName}>{bowlerName}</option>
                     )}
@@ -2149,12 +2165,12 @@ export function LiveScoringScreen() {
                 })}
               </div>
             )}
-            {isConsecutiveBowlerBlocked && (
+            {(isConsecutiveBowlerBlocked || isNextBowlerRequired) && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
                 <div className="flex items-center gap-2 min-w-0">
                   <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
                   <span>
-                    {prevOverFinishingBowler} bowled Over {completedOversCount} and cannot bowl Over {completedOversCount + 1}. Choose a different bowler.
+                    Over {completedOversCount} complete ({prevOverFinishingBowler}). Bowler must be changed for Over {completedOversCount + 1}.
                   </span>
                 </div>
                 <button
@@ -2162,7 +2178,7 @@ export function LiveScoringScreen() {
                   onClick={() => openNextBowlerPrompt(prevOverFinishingBowler, bowlerLegalBallsMap)}
                   className="shrink-0 whitespace-nowrap rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-[#070E1A] transition hover:bg-amber-400"
                 >
-                  Choose Bowler
+                  Select Next Bowler
                 </button>
               </div>
             )}
@@ -2338,6 +2354,7 @@ export function LiveScoringScreen() {
                   match.status === 'completed' ||
                   isInningsComplete ||
                   isBowlerLimitReached ||
+                  isNextBowlerRequired ||
                   isConsecutiveBowlerBlocked;
                 return (
                   <button
@@ -2345,7 +2362,7 @@ export function LiveScoringScreen() {
                     type="button"
                     disabled={scoringDisabled}
                     onClick={() => {
-                      if (isConsecutiveBowlerBlocked) {
+                      if (isNextBowlerRequired || isConsecutiveBowlerBlocked) {
                         openNextBowlerPrompt(prevOverFinishingBowler, bowlerLegalBallsMap);
                         return;
                       }
@@ -2377,6 +2394,7 @@ export function LiveScoringScreen() {
                   match.status === 'completed' ||
                   isInningsComplete ||
                   isBowlerLimitReached ||
+                  isNextBowlerRequired ||
                   isConsecutiveBowlerBlocked
                 }
                 onClick={() => {
@@ -2916,13 +2934,23 @@ export function LiveScoringScreen() {
         </div>
       )}
 
-      {/* Over Complete -> Next Bowler Selection Modal */}
-      {showNextBowlerModal && !isInningsComplete && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4">
+      {/* Over Complete -> Strict Next Bowler Selection Modal */}
+      {(showNextBowlerModal ||
+        (canScore &&
+          match.status !== 'completed' &&
+          isNextBowlerRequired &&
+          !showInnings2Modal &&
+          !showWicket &&
+          !showFinishModal &&
+          !showRainModal &&
+          !pendingShotInput &&
+          !editingEvent)) &&
+        !isInningsComplete && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/65 p-0 backdrop-blur-sm sm:items-center sm:p-4">
           <div className="glass-modal w-full max-w-md rounded-t-3xl p-5 sm:rounded-[22px] sm:p-6">
             <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700 sm:hidden" />
             <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-              Over {completedOversCount} Complete · Select Next Bowler
+              Over {completedOversCount} Complete · Change Bowler
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               {lastCompletedOverSummary
@@ -2930,7 +2958,7 @@ export function LiveScoringScreen() {
                 : `${prevOverFinishingBowler} bowled the last over`}
             </p>
             <p className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-200">
-              Consecutive overs are restricted: {prevOverFinishingBowler} cannot bowl Over {completedOversCount + 1}.
+              Strict bowler rotation: {prevOverFinishingBowler} cannot bowl Over {completedOversCount + 1}. Select a new bowler to continue.
             </p>
 
             {!customNextBowlerMode && bowlingOptions.length > 0 ? (
@@ -3013,10 +3041,10 @@ export function LiveScoringScreen() {
             <div className="mt-5 flex gap-2">
               <button
                 type="button"
-                onClick={() => setShowNextBowlerModal(false)}
-                className="min-h-[44px] flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-semibold dark:border-white/15"
+                onClick={handleUndo}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/10"
               >
-                Later
+                <Undo2 className="h-3.5 w-3.5" /> Undo Ball
               </button>
               <button
                 type="button"
