@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { Save } from 'lucide-react';
+import { Download, FileUp, Save } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../lib/firebase';
 import { formatOvers } from '../../lib/cricketEngine';
+import { sortMatchesBySequence } from '../../lib/matchSorting';
+import { ScorecardUploadModal } from '../../components/ScorecardUploadModal';
 import type { OfficialInningsCard, OfficialScorecard } from '../../types';
 
 function recalcBatterStrikeRate(runs: number, balls: number): number {
@@ -19,13 +21,7 @@ function recalcBowlerStats(runs: number, wickets: number, balls: number) {
 
 export function AdminScorecardsTab() {
   const { matches, showToast } = useApp();
-  const scorecardMatches = useMemo(
-    () =>
-      [...matches]
-        .filter((m) => m.officialScorecard || m.status === 'completed')
-        .sort((a, b) => (a.scheduledAt || '').localeCompare(b.scheduledAt || '')),
-    [matches]
-  );
+  const scorecardMatches = useMemo(() => sortMatchesBySequence(matches), [matches]);
 
   const [selectedMatchId, setSelectedMatchId] = useState<string>(scorecardMatches[0]?.id || '');
   const [selectedInn, setSelectedInn] = useState<1 | 2>(1);
@@ -35,6 +31,7 @@ export function AdminScorecardsTab() {
   const [scorerName, setScorerName] = useState('');
   const [draftCard, setDraftCard] = useState<OfficialScorecard | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
 
   const selectedMatch = scorecardMatches.find((m) => m.id === selectedMatchId) || scorecardMatches[0] || null;
 
@@ -50,7 +47,32 @@ export function AdminScorecardsTab() {
         ? (JSON.parse(JSON.stringify(selectedMatch.officialScorecard)) as OfficialScorecard)
         : null
     );
-  }, [selectedMatch?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedMatch?.id, selectedMatch?.officialScorecard]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleExportJson = () => {
+    if (!selectedMatch?.officialScorecard) return;
+    const payload = {
+      matchId: selectedMatch.id,
+      title: selectedMatch.title,
+      dateIso: selectedMatch.scheduledAt?.slice(0, 10),
+      venue: selectedMatch.venue,
+      city: selectedMatch.city,
+      tossDecision: selectedMatch.tossDecision || '',
+      resultText: selectedMatch.resultText || '',
+      scorerName: selectedMatch.scorerName || '',
+      playerOfMatch: selectedMatch.playerOfMatch || '',
+      officialScorecard: selectedMatch.officialScorecard,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `scorecard-${selectedMatch.id}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
 
   const activeInn: OfficialInningsCard | null = draftCard
     ? selectedInn === 1
@@ -142,7 +164,7 @@ export function AdminScorecardsTab() {
   if (scorecardMatches.length === 0) {
     return (
       <div className="glass-panel rounded-[22px] p-10 text-center text-sm text-slate-500">
-        No completed matches or official scorecards available yet. Sync DCPL-2026 scorecards from the Tournament tab first.
+        No matches available yet. Create or import a match first.
       </div>
     );
   }
@@ -157,20 +179,60 @@ export function AdminScorecardsTab() {
         >
           {scorecardMatches.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.title} ({m.scheduledAt?.slice(0, 10) || 'Completed'})
+              [{m.status.toUpperCase()}] {m.title} ({m.scheduledAt?.slice(0, 10) || 'TBD'})
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={handleSave}
-          className="inline-flex whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white"
-        >
-          <Save className="h-3.5 w-3.5" />
-          {saving ? 'Saving...' : 'Save Scorecard'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setUploadOpen(true)}
+            className="inline-flex whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-500 dark:bg-[#39FF88] dark:text-[#070E1A]"
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            Upload Scorecard (PDF / JSON)
+          </button>
+          {selectedMatch?.officialScorecard && (
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-semibold hover:bg-slate-900/5 dark:border-white/15 dark:hover:bg-white/10"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export JSON
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleSave}
+            className="inline-flex whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {saving ? 'Saving...' : 'Save Scorecard'}
+          </button>
+        </div>
       </div>
+
+      {selectedMatch && !draftCard && (
+        <div className="glass-panel flex flex-col items-start justify-between gap-4 rounded-[22px] border border-emerald-500/30 bg-emerald-500/10 p-5 sm:flex-row sm:items-center">
+          <div>
+            <p className="text-sm font-bold text-slate-900 dark:text-white">
+              No official scorecard uploaded for {selectedMatch.title}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+              If live scoring was missed and this match is completed, upload the CricHeroes PDF or JSON scorecard to fill in full batting, bowling, extras, fall of wickets, and player career stats automatically.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUploadOpen(true)}
+            className="inline-flex whitespace-nowrap shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white dark:bg-[#39FF88] dark:text-[#070E1A]"
+          >
+            <FileUp className="h-3.5 w-3.5" /> Upload Now
+          </button>
+        </div>
+      )}
 
       {selectedMatch && (
         <div className="glass-panel rounded-[22px] p-5 space-y-4">
@@ -373,6 +435,13 @@ export function AdminScorecardsTab() {
           </div>
         </div>
       )}
+
+      <ScorecardUploadModal
+        open={uploadOpen}
+        initialMatchId={selectedMatch?.id}
+        onClose={() => setUploadOpen(false)}
+        onSaved={(mid) => setSelectedMatchId(mid)}
+      />
     </div>
   );
 }

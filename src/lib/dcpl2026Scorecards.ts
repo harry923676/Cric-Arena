@@ -220,6 +220,105 @@ const TEAM_ID = {
 };
 
 export const DCPL_COMPLETED_MATCHES: CompletedDcplMatchSeed[] = [
+  // ── Match 1 (Postponed from 12 Dec → 25 Dec): Scorecard_29200050_Clean — 2026-12-25 — AKASH vs ASTRA ──
+  {
+    matchId: 'dcpl26-m01',
+    tossWinnerId: TEAM_ID.astra,
+    tossDecision: 'bowl',
+    winnerTeamId: TEAM_ID.akash,
+    resultText: 'AKASH won by 23 runs',
+    scorerName: 'Amit Singh',
+    playingXIByTeam: {
+      [TEAM_ID.astra]: [
+        'dcpl26-pl-astra-04', 'dcpl26-pl-astra-07', 'dcpl26-pl-astra-11', 'dcpl26-pl-astra-12',
+        'dcpl26-pl-astra-13', 'dcpl26-pl-astra-06', 'dcpl26-pl-astra-02', 'dcpl26-pl-astra-09',
+        'dcpl26-pl-astra-15', 'dcpl26-pl-astra-05', 'dcpl26-pl-astra-01', 'dcpl26-pl-astra-03',
+      ],
+      [TEAM_ID.akash]: [
+        'dcpl26-pl-akash-01', 'dcpl26-pl-akash-02', 'dcpl26-pl-akash-04', 'dcpl26-pl-akash-11',
+        'dcpl26-pl-akash-13', 'dcpl26-pl-akash-06', 'dcpl26-pl-akash-12', 'dcpl26-pl-akash-07',
+        'dcpl26-pl-akash-05', 'dcpl26-pl-akash-08', 'dcpl26-pl-akash-10', 'dcpl26-pl-akash-03',
+      ],
+    },
+    innings1: {
+      innings: 1,
+      teamId: TEAM_ID.akash,
+      teamName: TEAM_NAME.akash,
+      captainName: 'Dileep Kumar',
+      runs: 123,
+      wickets: 5,
+      overs: '15.0',
+      extras: { wd: 7, b: 1 },
+      batters: [
+        { pid: 'dcpl26-pl-akash-02', dismissal: 'st †Bhushan b Arunish', r: 15, b: 22, f4: 0, s6: 0 },
+        { pid: 'dcpl26-pl-akash-11', dismissal: 'c Manish Badwani b Kamlesh Sahu', r: 4, b: 5, f4: 1, s6: 0 },
+        { pid: 'dcpl26-pl-akash-01', dismissal: 'run out †Bhushan', r: 21, b: 20, f4: 3, s6: 0 },
+        { pid: 'dcpl26-pl-akash-13', dismissal: 'not out', r: 47, b: 22, f4: 3, s6: 3, notOut: true },
+        { pid: 'dcpl26-pl-akash-12', dismissal: 'c Arunish b Baraiya Ajaykumar', r: 6, b: 6, f4: 0, s6: 0 },
+        { pid: 'dcpl26-pl-akash-06', dismissal: 'run out Arunish / Manish Badwani', r: 22, b: 15, f4: 2, s6: 0 },
+      ],
+      bowlers: [
+        { pid: 'dcpl26-pl-astra-01', o: '3', m: 0, r: 17, w: 0, dots: 8, f4: 1, s6: 0, wd: 1, nb: 0 },
+        { pid: 'dcpl26-pl-astra-02', o: '3', m: 0, r: 28, w: 1, dots: 3, f4: 2, s6: 1, wd: 0, nb: 0 },
+        { pid: 'dcpl26-pl-astra-04', o: '3', m: 0, r: 38, w: 0, dots: 3, f4: 6, s6: 1, wd: 0, nb: 0 },
+        { pid: 'dcpl26-pl-astra-07', o: '2', m: 0, r: 11, w: 1, dots: 6, f4: 0, s6: 1, wd: 0, nb: 0 },
+        { pid: 'dcpl26-pl-astra-06', o: '1', m: 0, r: 6, w: 0, dots: 2, f4: 0, s6: 0, wd: 1, nb: 0 },
+        { pid: 'dcpl26-pl-astra-11', o: '3', m: 0, r: 22, w: 1, dots: 6, f4: 1, s6: 0, wd: 1, nb: 0 },
+      ],
+      fow: [
+        { w: 1, score: 6, ov: '1.2', batter: 'Pukar Kr' },
+        { w: 2, score: 35, ov: '6.3', batter: 'Dipu Ray' },
+        { w: 3, score: 52, ov: '8.5', batter: 'Dileep Kumar' },
+        { w: 4, score: 70, ov: '10.4', batter: 'UK 07' },
+        { w: 5, score: 123, ov: '15.0', batter: 'Srikanth Yadav' },
+      ],
+      didNotBatIds: [
+        'dcpl26-pl-akash-07', 'dcpl26-pl-akash-10', 'dcpl26-pl-akash-08',
+        'dcpl26-pl-akash-05', 'dcpl26-pl-akash-04',
+      ],
+    },
+    innings2: {
+      innings: 2,
+      teamId: TEAM_ID.astra,
+      teamName: TEAM_NAME.astra,
+      captainName: 'Manish Badwani',
+      runs: 100,
+      wickets: 8,
+      overs: '15.0',
+      extras: { wd: 9, b: 1, nb: 1 },
+      batters: [
+        { pid: 'dcpl26-pl-astra-04', dismissal: 'c Dileep Kumar b Dipu Ray', r: 25, b: 16, f4: 5, s6: 0 },
+        { pid: 'dcpl26-pl-astra-13', dismissal: 'c Suman Kumar Cep10 b UK 07', r: 0, b: 2, f4: 0, s6: 0 },
+        { pid: 'dcpl26-pl-astra-09', dismissal: 'c Sachin Dev Pandey b Dipu Ray', r: 2, b: 5, f4: 0, s6: 0 },
+        { pid: 'dcpl26-pl-astra-01', dismissal: 'c †Abhishek Anand b UK 07', r: 20, b: 27, f4: 2, s6: 0 },
+        { pid: 'dcpl26-pl-astra-06', dismissal: 'c †Abhishek Anand b Surajit Bhakat', r: 1, b: 5, f4: 0, s6: 0 },
+        { pid: 'dcpl26-pl-astra-07', dismissal: 'c Suman Kumar Cep10 b Srikanth Yadav', r: 7, b: 12, f4: 1, s6: 0 },
+        { pid: 'dcpl26-pl-astra-11', dismissal: 'b Sachin Dev Pandey', r: 11, b: 11, f4: 1, s6: 0 },
+        { pid: 'dcpl26-pl-astra-02', dismissal: 'b Srikanth Yadav', r: 10, b: 6, f4: 0, s6: 1 },
+        { pid: 'dcpl26-pl-astra-12', dismissal: 'not out', r: 12, b: 6, f4: 1, s6: 1, notOut: true },
+        { pid: 'dcpl26-pl-astra-15', dismissal: 'not out', r: 1, b: 1, f4: 0, s6: 0, notOut: true },
+      ],
+      bowlers: [
+        { pid: 'dcpl26-pl-akash-12', o: '3', m: 0, r: 25, w: 2, dots: 7, f4: 3, s6: 1, wd: 0, nb: 0 },
+        { pid: 'dcpl26-pl-akash-13', o: '3', m: 0, r: 27, w: 1, dots: 8, f4: 4, s6: 0, wd: 4, nb: 0 },
+        { pid: 'dcpl26-pl-akash-02', o: '3', m: 0, r: 17, w: 2, dots: 10, f4: 2, s6: 0, wd: 1, nb: 1 },
+        { pid: 'dcpl26-pl-akash-08', o: '3', m: 0, r: 12, w: 1, dots: 12, f4: 1, s6: 0, wd: 3, nb: 0 },
+        { pid: 'dcpl26-pl-akash-06', o: '3', m: 0, r: 18, w: 2, dots: 8, f4: 0, s6: 1, wd: 1, nb: 0 },
+      ],
+      fow: [
+        { w: 1, score: 1, ov: '0.4', batter: 'Brijesh Kumar (Mirzapur)' },
+        { w: 2, score: 17, ov: '2.2', batter: 'Rakesh Drdl' },
+        { w: 3, score: 32, ov: '4.2', batter: 'Amaresh' },
+        { w: 4, score: 37, ov: '5.5', batter: 'Deepraj' },
+        { w: 5, score: 47, ov: '8.1', batter: 'Arunish' },
+        { w: 6, score: 73, ov: '11.5', batter: 'Baraiya Ajaykumar' },
+        { w: 7, score: 86, ov: '13.0', batter: 'Kamlesh Sahu' },
+        { w: 8, score: 95, ov: '14.4', batter: 'Manish Badwani' },
+      ],
+      didNotBatIds: ['dcpl26-pl-astra-05'],
+    },
+  },
+
   // ── Match 4: Scorecard_28831629 — 2026-12-13 — KUSHA vs RUDRAM ──
   {
     matchId: 'dcpl26-m04',

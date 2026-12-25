@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { deleteDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { Edit3, Plus, Search, Trash2, X } from 'lucide-react';
+import { Edit3, FileUp, Plus, Search, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../lib/firebase';
 import { TeamBadge } from '../../components/TeamBadge';
+import { ScorecardUploadModal } from '../../components/ScorecardUploadModal';
 import { sortMatchesBySequence } from '../../lib/matchSorting';
 import type { MatchDoc, MatchFormat } from '../../types';
 
@@ -12,6 +13,7 @@ export function AdminMatchesTab() {
   const [queryText, setQueryText] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | MatchDoc['status']>('all');
   const [editing, setEditing] = useState<MatchDoc | null>(null);
+  const [uploadMatchId, setUploadMatchId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -335,6 +337,14 @@ export function AdminMatchesTab() {
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => setUploadMatchId(m.id)}
+                          title="Upload official PDF or JSON scorecard"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-[#39FF88]"
+                        >
+                          <FileUp className="h-3.5 w-3.5" /> Scorecard
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => startEdit(m)}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold hover:bg-slate-900/5 dark:border-white/15 dark:hover:bg-white/10"
                         >
@@ -367,6 +377,12 @@ export function AdminMatchesTab() {
           </table>
         </div>
       </div>
+
+      <ScorecardUploadModal
+        open={uploadMatchId !== null}
+        initialMatchId={uploadMatchId}
+        onClose={() => setUploadMatchId(null)}
+      />
     </div>
   );
 }

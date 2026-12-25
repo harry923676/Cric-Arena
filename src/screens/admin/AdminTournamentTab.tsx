@@ -178,7 +178,7 @@ export function AdminTournamentTab() {
             className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white"
           >
             <FileCheck2 className="h-3.5 w-3.5" />
-            {busyAction === 'scorecards' ? 'Syncing...' : 'Sync 9 Scorecards & Players'}
+            {busyAction === 'scorecards' ? 'Syncing...' : 'Sync 10 Scorecards & Players'}
           </button>
           <button
             type="button"

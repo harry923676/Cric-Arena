@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
-import { BarChart3, Check, Copy, Download, Play, Share2, Trophy, X, Zap } from 'lucide-react';
+import { BarChart3, Check, Copy, Download, FileUp, Play, Share2, Trophy, X, Zap } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useMatchEvents } from '../hooks/useMatchEvents';
 import { formatBallBadge } from '../lib/cricketEngine';
 import { resolveDisplayedPotm } from '../lib/playerOfMatch';
 import { downloadPosterPng } from '../lib/exportPoster';
 import { TeamBadge } from '../components/TeamBadge';
+import { ScorecardUploadModal } from '../components/ScorecardUploadModal';
 
 export function MatchScorecardScreen() {
   const { user, isAdmin, matches, teams, activeMatchId, navigate, triggerSticker, showToast } = useApp();
@@ -17,6 +18,7 @@ export function MatchScorecardScreen() {
   const { inn1, inn2, loading } = useMatchEvents(match);
   const [selectedInn, setSelectedInn] = useState<1 | 2>(1);
   const [showShare, setShowShare] = useState(false);
+  const [showUpload, setShowUpload] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -160,6 +162,15 @@ export function MatchScorecardScreen() {
             >
               <Share2 className="h-3.5 w-3.5" /> Share / QR
             </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowUpload(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#39FF88]/40 bg-[#39FF88]/15 px-3 py-1.5 text-xs font-semibold text-[#39FF88] hover:bg-[#39FF88]/25"
+              >
+                <FileUp className="h-3.5 w-3.5" /> {official ? 'Replace Scorecard' : 'Upload Scorecard'}
+              </button>
+            )}
             {canScore && match.status !== 'completed' && (
               <button
                 type="button"
@@ -484,6 +495,14 @@ export function MatchScorecardScreen() {
             </div>
           </div>
         </div>
+      )}
+
+      {isAdmin && (
+        <ScorecardUploadModal
+          open={showUpload}
+          initialMatchId={match.id}
+          onClose={() => setShowUpload(false)}
+        />
       )}
     </div>
   );

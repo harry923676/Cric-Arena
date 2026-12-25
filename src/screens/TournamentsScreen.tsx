@@ -174,10 +174,10 @@ export function TournamentsScreen() {
             <FileCheck2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-[#39FF88]" />
             <div>
               <p className="text-sm font-bold text-slate-900 dark:text-white">
-                Sync 9 Completed Scorecards &amp; Official Player Names
+                Sync 10 Completed Scorecards &amp; Official Player Names
               </p>
               <p className="mt-0.5 text-xs text-slate-700 dark:text-slate-300">
-                Loads official match results for 13, 19 &amp; 20 Dec (m04–m12), updates all 90 player names &amp; stats, sets city to Hyderabad (Telangana), and refreshes strict Cric-Arena Points Table.
+                Loads official match results for 13, 19, 20 &amp; 25 Dec (m01, m04–m12), updates all 90 player names &amp; stats, sets city to Hyderabad (Telangana), and refreshes strict Cric-Arena Points Table.
               </p>
             </div>
           </div>
@@ -187,7 +187,7 @@ export function TournamentsScreen() {
             onClick={handleSyncScorecards}
             className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-500 disabled:opacity-50 dark:bg-[#39FF88] dark:text-[#070E1A]"
           >
-            {syncingScorecards ? 'Syncing...' : isAdmin ? 'Sync 9 Scorecards' : 'Admin Only'}
+            {syncingScorecards ? 'Syncing...' : isAdmin ? 'Sync 10 Scorecards' : 'Admin Only'}
           </button>
         </div>
       )}

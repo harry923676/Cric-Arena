@@ -540,7 +540,7 @@ export async function importDcpl2026Tournament(): Promise<{ imported: boolean; m
       squadNamesByKey.set(team.key, playerNames);
     }
 
-    // 3. 19 Fixtures (15 League + 4 Playoffs, with m04–m12 completed from official PDFs)
+    // 3. 19 Fixtures (15 League + 4 Playoffs, with m01 & m04–m12 completed from official PDFs)
     for (const fx of DCPL_FIXTURES) {
       const teamA = fx.teamAKey ? teamByKey.get(fx.teamAKey) : undefined;
       const teamB = fx.teamBKey ? teamByKey.get(fx.teamBKey) : undefined;
@@ -710,7 +710,7 @@ export function hasPendingDcplScorecardSync(
  * Atomic one-click sync for already-imported DCPL-2026 accounts:
  * updates tournament & team city to Hyderabad (Telangana), renames all 90
  * players with official CricHeroes names + batting hands + WK flags + exact
- * Cric-Arena career stats, and writes all 9 completed official PDF scorecards.
+ * Cric-Arena career stats, and writes all 10 completed official PDF scorecards.
  */
 export async function syncDcpl2026CompletedScorecards(): Promise<{ updated: boolean; message: string }> {
   const user = auth.currentUser;
@@ -764,7 +764,7 @@ export async function syncDcpl2026CompletedScorecards(): Promise<{ updated: bool
       });
     }
 
-    // 4. All 9 completed matches (dcpl26-m04..m12)
+    // 4. All completed matches (dcpl26-m01, dcpl26-m04..m12)
     for (const seed of DCPL_COMPLETED_MATCHES) {
       const payload = buildMatchCompletionPayload(seed);
       batch.update(doc(db, 'matches', seed.matchId), {
@@ -797,7 +797,7 @@ export async function syncDcpl2026CompletedScorecards(): Promise<{ updated: bool
     await batch.commit();
     return {
       updated: true,
-      message: 'Synced 9 completed scorecards, updated 90 player names & live Cric-Arena standings!',
+      message: `Synced ${DCPL_COMPLETED_MATCHES.length} completed scorecards, updated 90 player names & live Cric-Arena standings!`,
     };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unable to sync DCPL-2026 scorecards.';
