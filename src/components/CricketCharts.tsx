@@ -1,36 +1,9 @@
 import React from 'react';
 import type { ComputedInnings } from '../types';
 
-export interface WagonZoneOption {
-  id: string;
-  label: string;
-  angle: number;
-}
+import { getShotZoneLabel, WAGON_ZONES, type WagonZoneOption } from '../lib/cricketEngine';
 
-export const WAGON_ZONES: WagonZoneOption[] = [
-  { id: 'straight', label: 'Straight', angle: 270 },
-  { id: 'long_on', label: 'Long On', angle: 315 },
-  { id: 'mid_wicket', label: 'Mid-Wicket', angle: 350 },
-  { id: 'square_leg', label: 'Square Leg', angle: 18 },
-  { id: 'fine_leg', label: 'Fine Leg', angle: 55 },
-  { id: 'behind', label: 'Behind', angle: 90 },
-  { id: 'third_man', label: 'Third Man', angle: 132 },
-  { id: 'point', label: 'Point', angle: 175 },
-  { id: 'cover', label: 'Cover', angle: 215 },
-];
-
-export function getShotZoneLabel(angle: number): string {
-  const norm = ((angle % 360) + 360) % 360;
-  if (norm >= 248 && norm < 292) return 'Straight';
-  if (norm >= 292 && norm < 332) return 'Long On';
-  if (norm >= 332 || norm < 10) return 'Mid-Wicket';
-  if (norm >= 10 && norm < 38) return 'Square Leg';
-  if (norm >= 38 && norm < 72) return 'Fine Leg';
-  if (norm >= 72 && norm < 108) return 'Behind';
-  if (norm >= 108 && norm < 152) return 'Third Man';
-  if (norm >= 152 && norm < 195) return 'Point';
-  return 'Cover / Extra Cover';
-}
+export { getShotZoneLabel, WAGON_ZONES, type WagonZoneOption };
 
 export function WagonWheelSvg({
   shots,

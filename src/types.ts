@@ -121,6 +121,9 @@ export interface TournamentDoc {
   oversPerSide?: number;
   powerplayOvers?: number;
   maxOversPerBowler?: number;
+  pointsForWin?: number;
+  pointsForTie?: number;
+  pointsForNoResult?: number;
   organizerId: string;
   teamIds?: string[];
   venues?: string[];
@@ -143,11 +146,13 @@ export interface MatchSummary {
   innings1Runs?: number;
   innings1Balls?: number;
   innings1Wickets?: number;
+  innings1BowlerWickets?: number;
   innings1OversQuota?: number;
   innings1AllOut?: boolean;
   innings2Runs?: number;
   innings2Balls?: number;
   innings2Wickets?: number;
+  innings2BowlerWickets?: number;
   innings2OversQuota?: number;
   innings2AllOut?: boolean;
   innings1TeamId?: string;
@@ -491,7 +496,21 @@ export interface ComputedInnings {
   activeEvents: BallEventDoc[];
 }
 
-export interface PointsRow {
+export type TieBreakCriterion =
+  | 'Points'
+  | 'Wins'
+  | 'H2H'
+  | 'NRR'
+  | 'Bowl SR'
+  | 'Shared';
+
+export interface TieBreakStepDetail {
+  criterion: TieBreakCriterion;
+  status: 'decided' | 'tied' | 'unresolved' | 'skipped';
+  summary: string;
+}
+
+export interface H2HMiniRow {
   teamId: string;
   teamName: string;
   shortCode: string;
@@ -502,14 +521,67 @@ export interface PointsRow {
   nr: number;
   points: number;
   runsFor: number;
+  ballsFor: number;
+  runsAgainst: number;
+  ballsAgainst: number;
+  h2hNrr: number;
+}
+
+export interface TiedGroupSummary {
+  groupKey: string;
+  points: number;
+  won: number;
+  teamIds: string[];
+  isScheduleComplete: boolean;
+  h2hApplied: boolean;
+  reason: string;
+  pendingPairs: Array<{
+    teamAId: string;
+    teamBId: string;
+    teamAName: string;
+    teamBName: string;
+  }>;
+  miniTable: H2HMiniRow[];
+}
+
+export interface PointsRow {
+  rank: number;
+  isSharedRank: boolean;
+  teamId: string;
+  teamName: string;
+  shortCode: string;
+  played: number;
+  won: number;
+  lost: number;
+  tied: number;
+  nr: number;
+  points: number;
+  runsFor: number;
+  ballsFor: number;
   oversFor: number;
   runsAgainst: number;
+  ballsAgainst: number;
   oversAgainst: number;
   nrr: number;
+  nrrRaw: number;
   headToHeadWins: number;
+  headToHeadPoints: number;
   wicketsTaken: number;
   ballsBowled: number;
   bowlingStrikeRate: number | null;
+  bowlingStrikeRateRaw: number | null;
+  tieBreakCriterion: TieBreakCriterion | '';
   tieBreakReason: string;
+  tieBreakDetailText: string;
+  tieBreakSteps: TieBreakStepDetail[];
   form: Array<'W' | 'L' | 'T' | 'N'>;
+}
+
+export interface StandingsComputationResult {
+  rows: PointsRow[];
+  tiedGroups: TiedGroupSummary[];
+  eligibleMatchesCount: number;
+  excludedMatchesCount: number;
+  lastCalculatedAt: string;
+  rulesApplied: string[];
 }

@@ -355,7 +355,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let matchesTimer: number | null = null;
 
     const unsubMatches = onSnapshot(
-      query(collection(db, 'matches'), orderBy('updatedAt', 'desc'), limit(80)),
+      query(collection(db, 'matches'), orderBy('updatedAt', 'desc'), limit(150)),
       (snap) => {
         const mapped = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MatchDoc, 'id'>) }));
         const hasStructuralChange =

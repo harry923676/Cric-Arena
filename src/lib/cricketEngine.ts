@@ -13,6 +13,21 @@ import type {
   StickerKey,
   TeamDoc,
 } from '../types';
+import {
+  computeTournamentStandings,
+  formatBowlingStrikeRate,
+  formatStandingsNrr,
+  parseCricketOversToLegalBalls,
+  type StandingsRulesOptions,
+} from './standingsEngine';
+
+export {
+  computeTournamentStandings,
+  formatBowlingStrikeRate,
+  formatStandingsNrr,
+  parseCricketOversToLegalBalls,
+  type StandingsRulesOptions,
+};
 
 export function formatOvers(legalBalls: number, ballsPerOver = 6): string {
   const completedOvers = Math.floor(legalBalls / ballsPerOver);
@@ -25,7 +40,7 @@ export function oversToDecimal(legalBalls: number, ballsPerOver = 6): number {
 }
 
 export function formatNrr(nrr: number): string {
-  return `${nrr >= 0 ? '+' : ''}${nrr.toFixed(3)}`;
+  return formatStandingsNrr(nrr);
 }
 
 export function isDismissalCreditedToBowler(wicketType?: string): boolean {
@@ -70,26 +85,166 @@ export function formatBallBadge(ev: BallEventDoc): string {
   return String(ev.runsBat);
 }
 
+export interface WagonZoneOption {
+  id: string;
+  label: string;
+  angle: number;
+}
+
+export const WAGON_ZONES: WagonZoneOption[] = [
+  { id: 'straight', label: 'Straight', angle: 270 },
+  { id: 'long_on', label: 'Long On', angle: 315 },
+  { id: 'mid_wicket', label: 'Mid-Wicket', angle: 350 },
+  { id: 'square_leg', label: 'Square Leg', angle: 18 },
+  { id: 'fine_leg', label: 'Fine Leg', angle: 55 },
+  { id: 'behind', label: 'Behind', angle: 90 },
+  { id: 'third_man', label: 'Third Man', angle: 132 },
+  { id: 'point', label: 'Point', angle: 175 },
+  { id: 'cover', label: 'Cover', angle: 215 },
+];
+
+export function getShotZoneLabel(angle: number): string {
+  const norm = ((angle % 360) + 360) % 360;
+  if (norm >= 248 && norm < 292) return 'Straight';
+  if (norm >= 292 && norm < 332) return 'Long On';
+  if (norm >= 332 || norm < 10) return 'Mid-Wicket';
+  if (norm >= 10 && norm < 38) return 'Square Leg';
+  if (norm >= 38 && norm < 72) return 'Fine Leg';
+  if (norm >= 72 && norm < 108) return 'Behind';
+  if (norm >= 108 && norm < 152) return 'Third Man';
+  if (norm >= 152 && norm < 195) return 'Point';
+  return 'Cover';
+}
+
+function formatShotZonePhrase(angle?: number, distance?: number): string {
+  if (typeof angle !== 'number' || Number.isNaN(angle)) return '';
+  const zone = getShotZoneLabel(angle);
+  const isDeep = typeof distance === 'number' && distance >= 75;
+  switch (zone) {
+    case 'Straight':
+      return isDeep ? 'straight down the ground' : 'back past the bowler';
+    case 'Long On':
+      return isDeep ? 'over deep Long On' : 'toward Long On';
+    case 'Mid-Wicket':
+      return isDeep ? 'over deep Mid-Wicket' : 'through Mid-Wicket';
+    case 'Square Leg':
+      return isDeep ? 'over deep Square Leg' : 'out toward Square Leg';
+    case 'Fine Leg':
+      return isDeep ? 'down to deep Fine Leg' : 'past Fine Leg';
+    case 'Behind':
+      return 'behind square';
+    case 'Third Man':
+      return isDeep ? 'down to deep Third Man' : 'toward Third Man';
+    case 'Point':
+      return isDeep ? 'out past deep Point' : 'through Point';
+    default:
+      return isDeep ? 'over deep Cover' : 'through Cover';
+  }
+}
+
 export function generateAutoCommentary(ev: Omit<BallEventDoc, 'id' | 'createdAt' | 'recordedBy'>): string {
-  const bowler = ev.bowlerName || 'Bowler';
-  const batter = ev.strikerName || 'Batter';
-  if (ev.wicketType && ev.wicketType !== 'Retired Hurt') {
-    const detail = ev.fielderName ? ` (${ev.wicketType}, ${ev.fielderName})` : ` (${ev.wicketType})`;
-    return `OUT! ${bowler} strikes — ${ev.dismissedPlayerName || batter} departs${detail}.`;
+  const bowler = (ev.bowlerName || 'Bowler').trim();
+  const batter = (ev.strikerName || 'Batter').trim();
+  const nonStriker = (ev.nonStrikerName || '').trim();
+  const fielder = (ev.fielderName || '').trim();
+  const dismissed = (ev.dismissedPlayerName || batter).trim();
+  const nextBat = (ev.nextBatterName || '').trim();
+  const hasZone = typeof ev.shotAngle === 'number' && !Number.isNaN(ev.shotAngle);
+  const zoneLabel = hasZone ? getShotZoneLabel(ev.shotAngle as number) : '';
+  const shotPhrase = formatShotZonePhrase(ev.shotAngle, ev.shotDistance);
+  const fhPrefix = ev.isFreeHit ? 'Free Hit: ' : '';
+
+  if (ev.wicketType === 'Retired Hurt') {
+    return `${dismissed} retires hurt${nextBat ? `; ${nextBat} comes to the crease` : ''}.`;
   }
+
+  if (ev.wicketType) {
+    let dismissalDetail = `${ev.wicketType} off ${bowler}`;
+    if (ev.wicketType === 'Caught') {
+      dismissalDetail = fielder ? `caught by ${fielder} off ${bowler}` : `caught off ${bowler}`;
+    } else if (ev.wicketType === 'Caught & Bowled') {
+      dismissalDetail = `caught and bowled by ${bowler}`;
+    } else if (ev.wicketType === 'Bowled') {
+      dismissalDetail = `clean bowled by ${bowler}`;
+    } else if (ev.wicketType === 'LBW') {
+      dismissalDetail = `trapped LBW by ${bowler}`;
+    } else if (ev.wicketType === 'Stumped') {
+      dismissalDetail = fielder ? `stumped by ${fielder} off ${bowler}` : `stumped off ${bowler}`;
+    } else if (ev.wicketType === 'Hit Wicket') {
+      dismissalDetail = `out hit wicket off ${bowler}`;
+    } else if (ev.wicketType === 'Run Out') {
+      const endNote = nonStriker && dismissed === nonStriker ? " at the non-striker's end" : '';
+      dismissalDetail = fielder ? `run out by ${fielder}${endNote}` : `run out${endNote}`;
+    } else if (ev.wicketType === 'Retired Out') {
+      dismissalDetail = 'retired out';
+    } else if (ev.wicketType === 'Timed Out') {
+      dismissalDetail = 'timed out';
+    } else if (ev.wicketType === 'Obstructing the Field') {
+      dismissalDetail = 'out obstructing the field';
+    }
+
+    const zoneNote =
+      hasZone && ev.wicketType !== 'Bowled' && ev.wicketType !== 'LBW' && ev.wicketType !== 'Stumped'
+        ? ev.wicketType === 'Run Out' && shotPhrase
+          ? ` while running ${shotPhrase}`
+          : ` (${zoneLabel})`
+        : '';
+    const completedRunsNote =
+      ev.runsBat > 0
+        ? ` ${batter}${nonStriker ? ` & ${nonStriker}` : ''} completed ${ev.runsBat} run${ev.runsBat > 1 ? 's' : ''}.`
+        : '';
+    const nextBatNote = nextBat ? ` ${nextBat} walks in.` : '';
+    return `OUT! ${dismissed} is ${dismissalDetail}${zoneNote}.${completedRunsNote}${nextBatNote}`.trim();
+  }
+
+  if (ev.extraType === 'penalty') {
+    const pRuns = ev.penaltyRuns || ev.extraRuns || 5;
+    return `${pRuns} penalty run${pRuns > 1 ? 's' : ''} awarded to ${batter}${nonStriker ? ` and ${nonStriker}` : ''}'s side.`;
+  }
+
   if (ev.extraType === 'wide') {
-    return `Wide ball from ${bowler}, ${ev.extraRuns} extra run${ev.extraRuns > 1 ? 's' : ''} added.`;
+    const wideRunNote =
+      ev.extraRuns > 1
+        ? `, ${ev.extraRuns} extras taken by ${batter}${nonStriker ? ` and ${nonStriker}` : ''}`
+        : ', 1 extra added';
+    return `Wide from ${bowler} to ${batter}${wideRunNote}.`;
   }
+
   if (ev.extraType === 'noball') {
-    return `No-ball! Free hit coming up. ${ev.runsBat > 0 ? `${batter} adds ${ev.runsBat} off the bat.` : 'Extra run awarded.'}`;
+    if (ev.runsBat === 6) {
+      return `NO-BALL & SIX! ${batter} launches ${bowler}${shotPhrase ? ` ${shotPhrase}` : ' over the ropes'} — Free Hit next!`;
+    }
+    if (ev.runsBat === 4) {
+      return `NO-BALL & FOUR! ${batter} dispatches ${bowler}${shotPhrase ? ` ${shotPhrase}` : ' to the fence'} — Free Hit next!`;
+    }
+    if (ev.runsBat > 0) {
+      const runners = nonStriker ? `${batter} and ${nonStriker}` : batter;
+      return `No-ball by ${bowler}! ${runners} run ${ev.runsBat}${shotPhrase ? ` ${shotPhrase}` : ''} — Free Hit next!`;
+    }
+    return `No-ball from ${bowler} to ${batter}${ev.extraRuns > 1 ? ` (${ev.extraRuns} extras)` : ''}. Free Hit coming up!`;
   }
+
   if (ev.extraType === 'bye' || ev.extraType === 'legbye') {
-    return `${ev.extraRuns} ${ev.extraType === 'bye' ? 'bye' : 'leg bye'}${ev.extraRuns > 1 ? 's' : ''} taken by ${batter}.`;
+    const label = ev.extraType === 'bye' ? 'bye' : 'leg bye';
+    const pair = nonStriker ? `${batter} and ${nonStriker} sneak` : `${batter} takes`;
+    return `${pair} ${ev.extraRuns} ${label}${ev.extraRuns > 1 ? 's' : ''} off ${bowler}${shotPhrase ? ` (${zoneLabel})` : ''}.`;
   }
-  if (ev.runsBat === 6) return `SIX! ${batter} launches ${bowler} cleanly over the boundary rope!`;
-  if (ev.runsBat === 4) return `FOUR! Crisp timing from ${batter}, racing across the outfield off ${bowler}.`;
-  if (ev.runsBat === 0) return `Dot ball. ${bowler} keeps it tight to ${batter}.`;
-  return `${batter} works ${bowler} for ${ev.runsBat} run${ev.runsBat > 1 ? 's' : ''}.`;
+
+  if (ev.runsBat === 6) {
+    return `${fhPrefix}SIX! ${batter} launches ${bowler}${shotPhrase ? ` ${shotPhrase}` : ' cleanly over the boundary rope'}!`;
+  }
+  if (ev.runsBat === 4) {
+    return `${fhPrefix}FOUR! ${batter} drives ${bowler}${shotPhrase ? ` ${shotPhrase}` : ' cleanly to the fence'}!`;
+  }
+  if (ev.runsBat === 0) {
+    return `${fhPrefix}Dot ball. ${bowler} keeps it tight to ${batter}${zoneLabel ? ` (${zoneLabel})` : ''}.`;
+  }
+  if (ev.runsBat === 1) {
+    const partnerNote = nonStriker ? ` and rotates strike with ${nonStriker}` : '';
+    return `${fhPrefix}${batter} taps ${bowler}${shotPhrase ? ` ${shotPhrase}` : ''}${partnerNote} for 1 run.`;
+  }
+  const runners = nonStriker ? `${batter} and ${nonStriker}` : batter;
+  return `${fhPrefix}${batter} places ${bowler}${shotPhrase ? ` ${shotPhrase}` : ''} — ${runners} run ${ev.runsBat}.`;
 }
 
 export function detectStickerForEvent(
@@ -713,177 +868,17 @@ export function estimateWinProbability(params: {
 }
 
 /**
- * Strict Cric-Arena Tournament Standings & 5-Step Tie-Breaker Hierarchy:
- * 1) Points (Win = 2, Tie/No-Result = 1, Loss = 0)
- * 2) Most Wins
- * 3) Head-to-Head Wins among tied teams
- * 4) Net Run Rate (NRR) — all-out uses full allotted/DLS quota; Super Overs & No-Result excluded
- * 5) Overall Bowling Strike Rate (lower is better)
+ * Strict Cric-Arena Tournament Standings Ranking Hierarchy:
+ * 1) Total Points (desc)
+ * 2) Aggregate NRR (desc, full internal precision)
+ * 3) Shared Sporting Rank (=Pos if Points & NRR are both tied)
  */
-export function computePointsTable(teams: TeamDoc[], matches: MatchDoc[]): PointsRow[] {
-  const map = new Map<string, PointsRow>();
-  for (const t of teams) {
-    map.set(t.id, {
-      teamId: t.id,
-      teamName: t.name,
-      shortCode: t.shortCode,
-      played: 0,
-      won: 0,
-      lost: 0,
-      tied: 0,
-      nr: 0,
-      points: 0,
-      runsFor: 0,
-      oversFor: 0,
-      runsAgainst: 0,
-      oversAgainst: 0,
-      nrr: 0,
-      headToHeadWins: 0,
-      wicketsTaken: 0,
-      ballsBowled: 0,
-      bowlingStrikeRate: null,
-      tieBreakReason: '',
-      form: [],
-    });
-  }
-
-  const completedResults: Array<{ teamAId: string; teamBId: string; winnerTeamId?: string }> = [];
-
-  for (const m of matches) {
-    if (m.status !== 'completed' && m.status !== 'abandoned') continue;
-    const rowA = map.get(m.teamAId);
-    const rowB = map.get(m.teamBId);
-    if (!rowA || !rowB) continue;
-
-    rowA.played += 1;
-    rowB.played += 1;
-
-    // Abandoned / No-Result: 1 pt each, excluded strictly from NRR & Bowling SR
-    if (m.status === 'abandoned') {
-      rowA.nr += 1;
-      rowB.nr += 1;
-      rowA.points += 1;
-      rowB.points += 1;
-      rowA.form.push('N');
-      rowB.form.push('N');
-      continue;
-    }
-
-    completedResults.push({ teamAId: m.teamAId, teamBId: m.teamBId, winnerTeamId: m.winnerTeamId });
-
-    if (!m.winnerTeamId) {
-      rowA.tied += 1;
-      rowB.tied += 1;
-      rowA.points += 1;
-      rowB.points += 1;
-      rowA.form.push('T');
-      rowB.form.push('T');
-    } else if (m.winnerTeamId === m.teamAId) {
-      rowA.won += 1;
-      rowA.points += 2;
-      rowA.form.push('W');
-      rowB.lost += 1;
-      rowB.form.push('L');
-    } else if (m.winnerTeamId === m.teamBId) {
-      rowB.won += 1;
-      rowB.points += 2;
-      rowB.form.push('W');
-      rowA.lost += 1;
-      rowA.form.push('L');
-    }
-
-    const s = m.summary;
-    const bpo = m.ballsPerOver || 6;
-    if (s && s.innings1TeamId && s.innings2TeamId) {
-      const i1Row = map.get(s.innings1TeamId);
-      const i2Row = map.get(s.innings2TeamId);
-      const i1Quota = s.innings1OversQuota || m.oversLimit;
-      const i2Quota = s.innings2OversQuota || m.revisedTarget?.overs || m.oversLimit;
-      const i1AllOut = Boolean(s.innings1AllOut || (s.innings1Wickets || 0) >= 10);
-      const i2AllOut = Boolean(s.innings2AllOut || (s.innings2Wickets || 0) >= 10);
-
-      // Cric-Arena NRR: all-out team uses FULL allotted (or DLS-revised) overs quota
-      const i1Overs = i1AllOut ? i1Quota : (s.innings1Balls || 0) / bpo;
-      const i2Overs = i2AllOut ? i2Quota : (s.innings2Balls || 0) / bpo;
-
-      // DLS note: if match revised target applied to innings 2, Cric-Arena sets innings 1 effective runs to (target - 1) over revised overs
-      const effectiveI1Runs =
-        s.isDlsRevised && m.revisedTarget?.targetRuns ? m.revisedTarget.targetRuns - 1 : s.innings1Runs || 0;
-      const effectiveI1Overs =
-        s.isDlsRevised && m.revisedTarget?.overs ? m.revisedTarget.overs : i1Overs;
-
-      if (i1Row && i2Row && effectiveI1Overs > 0 && i2Overs > 0) {
-        i1Row.runsFor += effectiveI1Runs;
-        i1Row.oversFor += effectiveI1Overs;
-        i1Row.runsAgainst += s.innings2Runs || 0;
-        i1Row.oversAgainst += i2Overs;
-        i1Row.wicketsTaken += s.innings2Wickets || 0;
-        i1Row.ballsBowled += s.innings2Balls || 0;
-
-        i2Row.runsFor += s.innings2Runs || 0;
-        i2Row.oversFor += i2Overs;
-        i2Row.runsAgainst += effectiveI1Runs;
-        i2Row.oversAgainst += effectiveI1Overs;
-        i2Row.wicketsTaken += s.innings1Wickets || 0;
-        i2Row.ballsBowled += s.innings1Balls || 0;
-      }
-    }
-  }
-
-  const rows: PointsRow[] = Array.from(map.values()).map((r) => {
-    const forRate = r.oversFor > 0 ? r.runsFor / r.oversFor : 0;
-    const againstRate = r.oversAgainst > 0 ? r.runsAgainst / r.oversAgainst : 0;
-    return {
-      ...r,
-      nrr: Number((forRate - againstRate).toFixed(3)),
-      bowlingStrikeRate: r.wicketsTaken > 0 ? Number((r.ballsBowled / r.wicketsTaken).toFixed(2)) : null,
-      form: r.form.slice(-5),
-    };
-  });
-
-  // Compute Head-to-Head wins among teams tied on (points, won)
-  const groupKey = (r: PointsRow) => `${r.points}:${r.won}`;
-  const groups = new Map<string, PointsRow[]>();
-  for (const r of rows) {
-    const k = groupKey(r);
-    const list = groups.get(k) || [];
-    list.push(r);
-    groups.set(k, list);
-  }
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const tiedIds = new Set(group.map((x) => x.teamId));
-    for (const r of group) {
-      r.headToHeadWins = completedResults.filter(
-        (m) =>
-          m.winnerTeamId === r.teamId &&
-          tiedIds.has(m.teamAId) &&
-          tiedIds.has(m.teamBId)
-      ).length;
-    }
-  }
-
-  const sorted = rows.sort((a, b) => {
-    if (b.points !== a.points) return b.points - a.points;
-    if (b.won !== a.won) return b.won - a.won;
-    if (b.headToHeadWins !== a.headToHeadWins) return b.headToHeadWins - a.headToHeadWins;
-    if (b.nrr !== a.nrr) return b.nrr - a.nrr;
-    const aSr = a.bowlingStrikeRate ?? Number.POSITIVE_INFINITY;
-    const bSr = b.bowlingStrikeRate ?? Number.POSITIVE_INFINITY;
-    if (aSr !== bSr) return aSr - bSr;
-    return a.teamName.localeCompare(b.teamName);
-  });
-
-  // Annotate tie-break reason when adjacent row shares the same points
-  return sorted.map((r, i) => {
-    const peer = sorted.find((o, oi) => oi !== i && o.points === r.points && o.played > 0);
-    if (!peer || r.played === 0) return r;
-    if (r.won !== peer.won) return { ...r, tieBreakReason: 'Most Wins' };
-    if (r.headToHeadWins !== peer.headToHeadWins) return { ...r, tieBreakReason: 'H2H' };
-    if (r.nrr !== peer.nrr) return { ...r, tieBreakReason: 'NRR' };
-    if ((r.bowlingStrikeRate ?? 9999) !== (peer.bowlingStrikeRate ?? 9999)) return { ...r, tieBreakReason: 'Bowl SR' };
-    return r;
-  });
+export function computePointsTable(
+  teams: TeamDoc[],
+  matches: MatchDoc[],
+  options?: StandingsRulesOptions
+): PointsRow[] {
+  return computeTournamentStandings(teams, matches, options).rows;
 }
 
 export interface PlayerIccMetrics {

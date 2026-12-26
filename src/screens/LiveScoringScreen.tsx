@@ -12,7 +12,6 @@ import {
   List,
   Redo2,
   ShieldAlert,
-  Sparkles,
   Trophy,
   Undo2,
   X,
@@ -54,11 +53,6 @@ const DISMISSALS: DismissalType[] = [
 
 const SYNC_INTERVAL_MS = 2000;
 
-interface QueuedAiJob {
-  eventId: string;
-  body: Record<string, unknown>;
-}
-
 interface QueuedCompletionJob {
   matchId: string;
   resultText: string;
@@ -73,7 +67,6 @@ interface PendingScoringQueue {
   undone: Map<string, boolean>;
   edited: Map<string, { runsBat: number; commentary: string }>;
   matchPatch: Record<string, unknown> | null;
-  aiJobs: QueuedAiJob[];
   completionJob: QueuedCompletionJob | null;
 }
 
@@ -83,7 +76,6 @@ function createEmptyQueue(): PendingScoringQueue {
     undone: new Map(),
     edited: new Map(),
     matchPatch: null,
-    aiJobs: [],
     completionJob: null,
   };
 }
@@ -175,8 +167,6 @@ export function LiveScoringScreen() {
   const [editingEvent, setEditingEvent] = useState<BallEventDoc | null>(null);
   const [editRuns, setEditRuns] = useState(0);
   const [editComm, setEditComm] = useState('');
-  const [aiPendingIds, setAiPendingIds] = useState<Record<string, boolean>>({});
-  const [aiErrorBanner, setAiErrorBanner] = useState<string | null>(null);
 
   // Shot placement popup state (triggers whenever batter scores >= 1 run)
   const [pendingShotInput, setPendingShotInput] = useState<{
@@ -249,7 +239,6 @@ export function LiveScoringScreen() {
       const undoneSnapshot = new Map(q.undone);
       const editedSnapshot = new Map(q.edited);
       const matchPatchSnapshot = q.matchPatch ? { ...q.matchPatch } : null;
-      const aiJobsSnapshot = [...q.aiJobs];
       const completionSnapshot = q.completionJob;
 
       pendingQueueRef.current = createEmptyQueue();
@@ -279,15 +268,12 @@ export function LiveScoringScreen() {
         }
 
         const batch = writeBatch(db);
-        const undoneNewEventIds = new Set<string>();
 
         for (const [eventId, payload] of addedSnapshot.entries()) {
           const undoneOverride = undoneSnapshot.get(eventId);
           const editOverride = editedSnapshot.get(eventId);
           if (undoneOverride !== undefined) undoneSnapshot.delete(eventId);
           if (editOverride !== undefined) editedSnapshot.delete(eventId);
-          const finalIsUndone = undoneOverride !== undefined ? undoneOverride : payload.isUndone;
-          if (finalIsUndone) undoneNewEventIds.add(eventId);
 
           batch.set(doc(db, 'matches', mId, 'events', eventId), {
             ...payload,
@@ -323,48 +309,6 @@ export function LiveScoringScreen() {
         }
 
         await batch.commit();
-
-        // Trigger queued AI commentary jobs in the background (without blocking or blinking)
-        for (const job of aiJobsSnapshot) {
-          if (undoneNewEventIds.has(job.eventId) || undoneSnapshot.get(job.eventId) === true) {
-            continue;
-          }
-          if (mountedRef.current) {
-            setAiPendingIds((prev) => ({ ...prev, [job.eventId]: true }));
-          }
-          void (async () => {
-            try {
-              const resp = await fetch('/api/ai/commentary', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(job.body),
-              });
-              const data = (await resp.json().catch(() => ({}))) as { commentary?: string; error?: string };
-              if (!resp.ok || !data.commentary) {
-                if (mountedRef.current) {
-                  setAiErrorBanner(data.error || 'AI commentary service returned an error.');
-                }
-                return;
-              }
-              if (mountedRef.current) setAiErrorBanner(null);
-              await updateDoc(doc(db, 'matches', mId, 'events', job.eventId), {
-                commentary: data.commentary.slice(0, 280),
-              });
-            } catch (aiErr) {
-              if (mountedRef.current) {
-                setAiErrorBanner(aiErr instanceof Error ? aiErr.message : 'Unable to reach AI commentary service.');
-              }
-            } finally {
-              if (mountedRef.current) {
-                setAiPendingIds((prev) => {
-                  const next = { ...prev };
-                  delete next[job.eventId];
-                  return next;
-                });
-              }
-            }
-          })();
-        }
 
         // Handle finalized match career stats & navigation after atomic batch commit
         if (completionSnapshot && user) {
@@ -973,11 +917,13 @@ export function LiveScoringScreen() {
       innings1Wickets: nextInn1.wickets,
       innings1OversQuota: match.oversLimit,
       innings1AllOut: nextInn1.wickets >= 10,
+      innings1BowlerWickets: nextInn1.bowlers.reduce((sum, bw) => sum + (bw.wickets || 0), 0),
       innings2Runs: nextInn2.runs,
       innings2Balls: nextInn2.legalBalls,
       innings2Wickets: nextInn2.wickets,
       innings2OversQuota: match.revisedTarget?.overs || match.oversLimit,
       innings2AllOut: nextInn2.wickets >= 10,
+      innings2BowlerWickets: nextInn2.bowlers.reduce((sum, bw) => sum + (bw.wickets || 0), 0),
       innings1TeamId: inn1TeamIdForMeta,
       innings2TeamId: inn2TeamIdForMeta,
       isDlsRevised: Boolean(match.revisedTarget?.targetRuns),
@@ -1124,7 +1070,6 @@ export function LiveScoringScreen() {
       preliminaryComp,
       isWon
     );
-    const hadCustomNote = Boolean(customComment.trim());
     const commentary = (customComment.trim() || generateAutoCommentary(draft)).slice(0, 280);
 
     const payload: Omit<BallEventDoc, 'id' | 'createdAt'> = {
@@ -1138,9 +1083,6 @@ export function LiveScoringScreen() {
     const updatedEvents = [...events, optimisticEv];
     const {
       nextActiveComp: nextComp,
-      nextBallsLeft,
-      nextRunsNeeded,
-      nextRrr,
       cleanSummary,
       activePlayers,
       liveState,
@@ -1219,49 +1161,6 @@ export function LiveScoringScreen() {
     const q = pendingQueueRef.current;
     q.added.set(eventId, payload);
     q.matchPatch = { ...(q.matchPatch || {}), ...matchPatchPayload };
-
-    if (!hadCustomNote) {
-      const strikerStats = nextComp.batters.find(
-        (b) => b.name.toLowerCase() === (draft.strikerName || '').toLowerCase()
-      );
-      q.aiJobs.push({
-        eventId,
-        body: {
-          matchTitle: match.title,
-          format: match.format,
-          venue: match.venue || match.city || '',
-          innings: inningsNo,
-          battingTeam: battingTeamName || battingTeamShort || 'Batting',
-          bowlingTeam: bowlingTeamName || 'Bowling',
-          overBallLabel: formatBallBadge(optimisticEv),
-          strikerName: draft.strikerName,
-          nonStrikerName: draft.nonStrikerName,
-          bowlerName: draft.bowlerName,
-          runsBat: draft.runsBat,
-          extraType: draft.extraType,
-          extraRuns: draft.extraRuns,
-          penaltyRuns: draft.penaltyRuns,
-          wicketType: draft.wicketType,
-          dismissedPlayerName: draft.dismissedPlayerName,
-          fielderName: draft.fielderName,
-          nextBatterName: draft.nextBatterName,
-          scoreAfter: `${nextComp.runs}/${nextComp.wickets}`,
-          oversAfter: nextComp.oversFormatted,
-          crr: nextComp.runRate,
-          target,
-          runsNeeded: nextRunsNeeded,
-          ballsLeft: nextBallsLeft,
-          rrr: nextRrr,
-          isPowerplay,
-          isFreeHit: draft.isFreeHit,
-          isSuperOver: draft.isSuperOver,
-          isWon,
-          isAllOut: nextComp.wickets >= 10,
-          strikerRuns: strikerStats?.runs,
-          strikerBalls: strikerStats?.balls,
-        },
-      });
-    }
 
     updatePendingBadge();
     scheduleBatchFlush();
@@ -1477,11 +1376,13 @@ export function LiveScoringScreen() {
       innings1Wickets: inn1.wickets,
       innings1OversQuota: match.oversLimit,
       innings1AllOut: inn1.wickets >= 10,
+      innings1BowlerWickets: inn1.bowlers.reduce((sum, bw) => sum + (bw.wickets || 0), 0),
       innings2Runs: inn2.runs,
       innings2Balls: inn2.legalBalls,
       innings2Wickets: inn2.wickets,
       innings2OversQuota: match.revisedTarget?.overs || match.oversLimit,
       innings2AllOut: inn2.wickets >= 10,
+      innings2BowlerWickets: inn2.bowlers.reduce((sum, bw) => sum + (bw.wickets || 0), 0),
       innings1TeamId: i1Team,
       innings2TeamId: i2Team,
       isDlsRevised: Boolean(match.revisedTarget?.targetRuns),
@@ -2414,7 +2315,7 @@ export function LiveScoringScreen() {
               type="text"
               value={customComment}
               onChange={(e) => setCustomComment(e.target.value)}
-              placeholder="Optional manual commentary (leave blank for automatic AI TV commentary)..."
+              placeholder="Optional custom note (leave blank for automatic shot & player commentary)..."
               className="mt-3 w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-white/10"
             />
           </div>
@@ -2424,15 +2325,10 @@ export function LiveScoringScreen() {
         <div className="glass-panel rounded-[22px] p-5 lg:col-span-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-base font-bold">Innings Commentary & Audit Log</h2>
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-[#39FF88]">
-              <Sparkles className="h-3.5 w-3.5" /> Auto AI TV
+            <span className="text-[11px] font-semibold text-blue-600 dark:text-[#39FF88]">
+              Auto Ball Log
             </span>
           </div>
-          {aiErrorBanner && (
-            <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
-              AI commentary unavailable: {aiErrorBanner}
-            </div>
-          )}
           <div className="mt-4 max-h-[440px] divide-y divide-slate-100 overflow-y-auto dark:divide-white/5">
             {currentComp.activeEvents.length === 0 ? (
               <p className="py-10 text-center text-sm text-slate-500">
@@ -2448,11 +2344,6 @@ export function LiveScoringScreen() {
                       </span>
                       <span>·</span>
                       <span className="truncate">{ev.bowlerName} to {ev.strikerName}</span>
-                      {aiPendingIds[ev.id] && (
-                        <span className="ml-auto shrink-0 text-[10px] font-semibold text-blue-600 dark:text-[#38BDF8]">
-                          AI writing…
-                        </span>
-                      )}
                     </div>
                     <p className="mt-1 text-xs text-slate-700 dark:text-slate-200">{ev.commentary}</p>
                   </div>
